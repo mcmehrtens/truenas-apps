@@ -99,7 +99,7 @@ class MidError(RuntimeError):
 def midclt(method: str, *args, job: bool = False, timeout: int = 120):
     cmd = ["midclt", "call"]
     if job:
-        cmd.append("-job")
+        cmd.append("--job")
     cmd.append(method)
     cmd += [json.dumps(a) for a in args]
     try:
@@ -431,11 +431,13 @@ def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Rep
 # ---------------------------------------------------------------- email
 
 
-def send_mail(subject: str, text: str) -> None:
+def send_mail(subject: str, text: str) -> bool:
     try:
         midclt("mail.send", {"subject": subject, "text": text, "to": MAIL_TO}, job=True, timeout=180)
     except MidError as e:
         log(f"WARNING: email failed: {e}")
+        return False
+    return True
 
 
 def mail_report(rep: Report, manual: bool) -> None:
@@ -456,7 +458,10 @@ def mail_report(rep: Report, manual: bool) -> None:
 
 def git_head() -> str:
     p = subprocess.run(
-        ["git", "-C", str(REPO), "log", "-1", "--format=%h %s"], capture_output=True, text=True
+        # safe.directory: the checkout is root-owned; --dry-run/--status may run as another user.
+        ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "log", "-1", "--format=%h %s"],
+        capture_output=True,
+        text=True,
     )
     return p.stdout.strip() or "?"
 
@@ -563,7 +568,8 @@ def main() -> int:
         return status()
     if a.test_email:
         need_root()
-        send_mail("NAS apps: test email", f"deploy.py at {REPO} ({git_head()}) can send email.\n")
+        if not send_mail("NAS apps: test email", f"deploy.py at {REPO} ({git_head()}) can send email.\n"):
+            return 1
         print(f"sent to {', '.join(MAIL_TO)}")
         return 0
     return 2
