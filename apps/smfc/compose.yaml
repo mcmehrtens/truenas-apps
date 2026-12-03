@@ -13,7 +13,7 @@ services:
       - "0"
       - -l
       - "3"
-    image: petersulyok/smfc:6.3.0
+    image: petersulyok/smfc:6.3.0@sha256:7e9282be4a96a29a9ab4631de101c12f8624eaf2cb528500090e782198832029
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

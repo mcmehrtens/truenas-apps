@@ -46,7 +46,7 @@ services:
   traefik:
     cpus: 0.75
     env_file: /mnt/tank/apps/traefik/.env
-    image: traefik:v3.8.0
+    image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     labels:
       - traefik.enable=true
       - traefik.http.routers.dashboard.rule=Host(`traefik.mehrtens.com`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`)) || PathPrefix(`/outpost.goauthentik.io`)
