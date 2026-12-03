@@ -18,7 +18,7 @@ services:
       - -watchdoginterval=3600
       - -stoponwatchdog
       - -shutdowngracetime=5
-    image: wollomatic/socket-proxy:1.14.0
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     mem_limit: 64M
     networks:
       - docker-proxynet
