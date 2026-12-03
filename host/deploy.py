@@ -315,8 +315,25 @@ class Report:
 def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Report, kind: str):
     change = describe_change(live, desired)
     h = config_hash(desired)
-    saved = backup(app, live)
     log(f"{app}: {kind} -- " + "; ".join(change))
+
+    # Pull new images first. TrueNAS's update runs `compose up --force-recreate`,
+    # which removes the running containers before a failed pull, leaving the app
+    # STOPPED. A pull failure here leaves the app untouched, and isn't held back:
+    # it may be a registry outage, so the next run simply tries again.
+    for ref in sorted(set(images(desired).values()) - set(images(live).values())):
+        try:
+            midclt("app.image.pull", {"image": ref}, job=True, timeout=JOB_TIMEOUT)
+        except MidError as e:
+            log(f"{app}: could not pull {ref}; app left untouched -- {e}")
+            rep.failed.append(app)
+            rep.details.append(
+                f"{app}: NOT UPDATED, could not pull {ref} ({e})\n  The app is untouched and still "
+                "running the old config; the next run tries again."
+            )
+            return
+
+    saved = backup(app, live)
     log(f"{app}: previous config saved to {saved}")
 
     error = None
@@ -351,6 +368,11 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
     rollback = "rolled back, healthy again"
     try:
         midclt("app.update", app, {"custom_compose_config": live}, job=True, timeout=JOB_TIMEOUT)
+        # app.update only runs `compose up` for an app that isn't STOPPED, and a
+        # failed update can leave it STOPPED (containers already removed).
+        if midclt("app.get_instance", app).get("state") == "STOPPED":
+            log(f"{app}: app is STOPPED after the failed update; starting it")
+            midclt("app.start", app, job=True, timeout=JOB_TIMEOUT)
         ok, problems = wait_healthy(app, live)
         if not ok:
             rollback = "ROLLBACK UNHEALTHY: " + "; ".join(problems)
