@@ -1,68 +1,80 @@
 # TrueNAS custom app "icloud-mcp". This file is the source of truth: host/deploy.py applies it
 # nightly with app.update, and edits made in the TrueNAS UI are reverted.
+#
+# Traefik (public-mcp) --mcp-gw-net--> mcp-gateway --mcp-internal--> icloud-mcp --mcp-egress--> Apple
+#
+# mcp-internal is internal (no route out), so the backend is reachable only from the gateway.
+# Both containers run as the app user icloud-mcp (3004:3004), which owns the dataset
+# /mnt/tank/apps/icloud-mcp (700):
+#   .env           600   iCloud credentials + MCP_AUTH_TOKEN (read by Docker, not the container)
+#   gateway.yaml   400   agentgateway config
+#   backend-token  400   same MCP_AUTH_TOKEN, sent by the gateway to the backend
+#   gateway.env    600   SESSION_KEY, which encrypts the gateway's MCP session IDs
+
+services:
+  icloud-mcp:
+    image: ghcr.io/mcmehrtens/icloud-mcp:1@sha256:9ee8885a768c788a7ad57a9db72f18fe073e64b37177b6c1f10e0a4ce5843615
+    container_name: icloud-mcp
+    env_file: /mnt/tank/apps/icloud-mcp/.env
+    networks:
+      - mcp-internal
+      - mcp-egress
+    user: "3004:3004"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512M
+    cpus: 0.5
+    pids_limit: 128
+    restart: unless-stopped
+
+  mcp-gateway:
+    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    container_name: mcp-gateway
+    command: ["-f", "/etc/agentgateway/config.yaml"]
+    env_file: /mnt/tank/apps/icloud-mcp/gateway.env
+    depends_on:
+      icloud-mcp:
+        condition: service_healthy
+    networks:
+      - mcp-gw-net
+      - mcp-internal
+    # Fetch authentik's discovery document and JWKS through the LAN Traefik, not the relay.
+    extra_hosts:
+      - "auth.mehrtens.com:10.0.0.22"
+    volumes:
+      - /mnt/tank/apps/icloud-mcp/gateway.yaml:/etc/agentgateway/config.yaml:ro
+      - /mnt/tank/apps/icloud-mcp/backend-token:/etc/agentgateway/backend-token:ro
+    user: "3004:3004"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256M
+    cpus: 0.5
+    pids_limit: 128
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=mcp-gw-net"
+      - "traefik.http.routers.icloud-mcp.rule=Host(`mcp.mehrtens.com`)"
+      - "traefik.http.routers.icloud-mcp.entrypoints=public-mcp"
+      - "traefik.http.routers.icloud-mcp.tls.certresolver=leresolver"
+      - "traefik.http.routers.icloud-mcp.middlewares=mcp-anthropic-only@file,mcp-ratelimit@file"
+      - "traefik.http.services.icloud-mcp.loadbalancer.server.port=3000"
+
 networks:
-  mcp-egress:
-    driver: bridge
-    name: mcp-egress
   mcp-gw-net:
     external: true
     name: mcp-gw-net
   mcp-internal:
-    internal: true
     name: mcp-internal
-services:
-  icloud-mcp:
-    cap_drop:
-      - ALL
-    container_name: icloud-mcp
-    cpus: 0.5
-    env_file: /mnt/tank/apps/icloud-mcp/.env
-    image: ghcr.io/mcmehrtens/icloud-mcp:1@sha256:9ee8885a768c788a7ad57a9db72f18fe073e64b37177b6c1f10e0a4ce5843615
-    mem_limit: 512M
-    networks:
-      - mcp-internal
-      - mcp-egress
-    pids_limit: 128
-    read_only: true
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
-    user: 3004:3004
-  mcp-gateway:
-    cap_drop:
-      - ALL
-    command:
-      - -f
-      - /etc/agentgateway/config.yaml
-    container_name: mcp-gateway
-    cpus: 0.5
-    depends_on:
-      icloud-mcp:
-        condition: service_healthy
-    env_file: /mnt/tank/apps/icloud-mcp/gateway.env
-    extra_hosts:
-      - auth.mehrtens.com:10.0.0.22
-    image: cr.agentgateway.dev/agentgateway:v1.8.1
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=mcp-gw-net
-      - traefik.http.routers.icloud-mcp.rule=Host(`mcp.mehrtens.com`)
-      - traefik.http.routers.icloud-mcp.entrypoints=public-mcp
-      - traefik.http.routers.icloud-mcp.tls.certresolver=leresolver
-      - traefik.http.routers.icloud-mcp.middlewares=mcp-anthropic-only@file,mcp-ratelimit@file
-      - traefik.http.services.icloud-mcp.loadbalancer.server.port=3000
-    mem_limit: 256M
-    networks:
-      - mcp-gw-net
-      - mcp-internal
-    pids_limit: 128
-    read_only: true
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    user: 3004:3004
-    volumes:
-      - /mnt/tank/apps/icloud-mcp/gateway.yaml:/etc/agentgateway/config.yaml:ro
-      - /mnt/tank/apps/icloud-mcp/backend-token:/etc/agentgateway/backend-token:ro
+    internal: true
+  mcp-egress:
+    name: mcp-egress
+    driver: bridge
