@@ -50,10 +50,10 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   - Immich server/ML and agentgateway are tracked by their **GitHub releases**
     (regex managers in `renovate.json`). These are tag-only, without a digest,
     because a GitHub release has no image digest;
-  - Immich's Postgres and Valkey images are not tracked: Immich's release
-    compose pins their digests, so they change only when it does (on an Immich
-    minor, via compose-diff).
-- Postgres (authentik) is capped at 16: a major needs a dump/restore.
+  - **Supporting images follow the app's release compose, never Renovate:**
+    Immich's Postgres and Valkey and authentik's Postgres change only when that
+    app's official compose changes them (on its manual minor bump, via
+    compose-diff). They stay pinned at the digest deployed today.
 - Jellyfin's date-stamped unstable tags and Tailscale's odd (unstable) minors
   are ignored.
 - GitHub Actions bumps come grouped, never automerge (`needs-allowlist`):

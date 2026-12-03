@@ -89,7 +89,7 @@
       ]
     },
     {
-      "description": "These images are tracked by the github-releases custom managers above (or by hand), not by the compose manager. Immich's Postgres and Valkey images (both digest-pinned upstream) only change when Immich's release compose changes them: carry them over with compose-diff on an Immich minor (patch releases have never touched them).",
+      "description": "Not tracked by the compose manager. Immich server/ML and agentgateway: tracked by the github-releases custom managers above. Supporting images of Immich (Postgres, Valkey) and authentik (Postgres) follow ONLY the app's official release compose: they change when that compose changes them, carried over with compose-diff on the app's (manual) minor bump. Patch releases have never touched them.",
       "matchManagers": [
         "docker-compose"
       ],
@@ -98,7 +98,9 @@
         "ghcr.io/immich-app/immich-machine-learning",
         "ghcr.io/immich-app/postgres",
         "cr.agentgateway.dev/agentgateway",
-        "docker.io/valkey/valkey"
+        "docker.io/valkey/valkey",
+        "docker.io/library/postgres",
+        "postgres"
       ],
       "enabled": false
     },
@@ -125,14 +127,6 @@
         "dependencies",
         "needs-review"
       ]
-    },
-    {
-      "description": "Postgres majors need a dump/restore, not a tag bump: cap at 16 (authentik's upstream compose decides when to move; compose-diff flags it). Same-major patches arrive as digest updates of the floating 16-alpine tag.",
-      "matchPackageNames": [
-        "postgres",
-        "docker.io/library/postgres"
-      ],
-      "allowedVersions": "<17"
     },
     {
       "description": "Jellyfin also publishes date-stamped unstable builds (e.g. 2026113016) that would read as a huge major.",
