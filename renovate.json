@@ -144,7 +144,7 @@
       "allowedVersions": "/^v\\d+\\.\\d*[02468]\\.\\d+$/"
     },
     {
-      "description": "Matt's own image (built by mcmehrtens/icloud-mcp CI on its floating :1 tag): no cooldown, take new digests as soon as they're published.",
+      "description": "Matt's own image (mcmehrtens/icloud-mcp's daily release publishes MAJOR.MINOR.PATCH, PATCH auto-incrementing): no cooldown, take each release as soon as it's published. Patches automerge like any other; a MAJOR bump (a tool rename that breaks gateway.yaml's allowlist) waits for review via the major rule.",
       "matchPackageNames": [
         "ghcr.io/mcmehrtens/icloud-mcp"
       ],
