@@ -43,6 +43,9 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   v3.4.2), and `itzg/minecraft-server` (a new month reads as a minor). For
   Immich/authentik, run the `compose-diff` skill against the PR's target tag
   and fold any upstream compose changes into the same PR.
+- **Every agentgateway bump waits too, even a patch** (`needs-harness`). It's
+  the MCP connector's auth gateway: the `icloud-mcp-maintenance` skill runs its
+  gateway harness against the new tag before merging.
 - **Release dates.** ghcr.io and cr.agentgateway.dev don't give Renovate
   release dates, so a cooldown could never pass for them. So:
   - authentik and Jellyfin come from their official Docker Hub images (same

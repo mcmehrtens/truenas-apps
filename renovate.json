@@ -151,6 +151,18 @@
       "minimumReleaseAge": null
     },
     {
+      "description": "agentgateway is the MCP connector's auth gateway: every bump (even a patch) waits for review, because the icloud-mcp-maintenance skill runs its gateway harness (11 checks, config compatibility, no warnings) against the new tag before merging.",
+      "matchPackageNames": [
+        "agentgateway/agentgateway"
+      ],
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "needs-review",
+        "needs-harness"
+      ]
+    },
+    {
       "description": "All GitHub Actions bumps in one PR. Never automerged: the repo's Actions allowlist pins exact SHAs, so each bump needs its new SHAs allowlisted first (the PR fails with startup_failure until then).",
       "matchManagers": [
         "github-actions"
