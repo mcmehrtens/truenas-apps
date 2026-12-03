@@ -1,0 +1,64 @@
+name: renovate
+
+# Self-hosted Renovate with a GitHub App token, so its PRs trigger the gating CI
+# (PRs made with the default GITHUB_TOKEN would not). Scheduled hourly so
+# Dependency Dashboard checkboxes act within the hour and open PRs stay rebased;
+# GitHub actually starts only a few of these a day. The 3-day minimumReleaseAge
+# in renovate.json does the batching. Minute 23 avoids top-of-hour delays.
+# Run it now with `gh workflow run renovate.yaml` (add `-f logLevel=debug` to troubleshoot).
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      logLevel:
+        description: Log level
+        type: choice
+        default: info
+        options:
+          - info
+          - debug
+
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: Self-hosted Renovate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RENOVATE_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          # Only what Renovate needs, not the installation's full grant.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write # dependency dashboard
+          permission-workflows: write # bump SHA-pinned actions in .github/workflows
+          permission-checks: write
+          permission-statuses: write
+          permission-vulnerability-alerts: read
+          permission-administration: read # detect branch protection for automerge
+
+      - name: Renovate
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+        env:
+          LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          # Docker Hub answers 403 past page 10 of a tag listing (100 per page) for
+          # anonymous clients, and Renovate then drops every release date it fetched.
+          # Undated tags never pass minimumReleaseAge, so images with >1000 tags
+          # (traefik, python, itzg/minecraft-server) could never update or pin.
+          # Stopping at page 10 keeps the newest 1000 tags, dates included.
+          RENOVATE_DOCKER_MAX_PAGES: "10"

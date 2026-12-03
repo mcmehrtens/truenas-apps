@@ -1,0 +1,24 @@
+# TrueNAS custom app "smfc". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+services:
+  smfc:
+    container_name: smfc
+    devices:
+      - /dev/ipmi0:/dev/ipmi0
+    entrypoint:
+      - /usr/bin/smfc
+      - -c
+      - /etc/smfc/smfc.conf
+      - -o
+      - "0"
+      - -l
+      - "3"
+    image: petersulyok/smfc:6.3.0
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /dev:/dev:ro
+      - /run/udev:/run/udev:ro
+      - /mnt/tank/apps/smfc/smfc.conf:/etc/smfc/smfc.conf:ro
+      - /etc/localtime:/etc/localtime:ro

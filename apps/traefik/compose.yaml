@@ -1,0 +1,77 @@
+# TrueNAS custom app "traefik". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+networks:
+  authentik-net:
+    external: true
+    name: authentik-net
+  docker-proxynet:
+    external: true
+    name: docker-proxynet
+  immich-net:
+    external: true
+    name: immich-net
+  jellyfin-net:
+    external: true
+    name: jellyfin-net
+  mcp-gw-net:
+    external: true
+    name: mcp-gw-net
+  minecraft-net:
+    external: true
+    name: minecraft-net
+  whoami-net:
+    external: true
+    name: whoami-net
+services:
+  tailscale-traefik:
+    cap_add:
+      - NET_ADMIN
+    container_name: tailscale-traefik
+    depends_on:
+      - traefik
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    env_file: /mnt/tank/apps/tailscale-traefik/.env
+    environment:
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_HOSTNAME=traefik
+      - TS_ACCEPT_DNS=false
+      - TS_AUTH_ONCE=true
+      - TS_EXTRA_ARGS=--advertise-tags=tag:home-infra
+    image: tailscale/tailscale:v1.106.3
+    network_mode: service:traefik
+    restart: unless-stopped
+    volumes:
+      - /mnt/tank/apps/tailscale-traefik/state:/var/lib/tailscale
+  traefik:
+    cpus: 0.75
+    env_file: /mnt/tank/apps/traefik/.env
+    image: traefik:v3.8.0
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.dashboard.rule=Host(`traefik.mehrtens.com`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`)) || PathPrefix(`/outpost.goauthentik.io`)
+      - traefik.http.routers.dashboard.service=api@internal
+      - traefik.http.routers.dashboard.tls.certresolver=leresolver
+      - traefik.http.routers.dashboard.middlewares=authentik@docker
+    mem_limit: 2G
+    networks:
+      - docker-proxynet
+      - authentik-net
+      - immich-net
+      - jellyfin-net
+      - whoami-net
+      - minecraft-net
+      - mcp-gw-net
+    ports:
+      - 10.0.0.22:80:80
+      - 10.0.0.22:443:443
+      - 10.0.0.22:25565:25565
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 3001:3001
+    volumes:
+      - /mnt/tank/apps/traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - /mnt/tank/apps/certs:/etc/traefik/certs
+      - /mnt/tank/apps/traefik/dynamic:/etc/traefik/dynamic:ro

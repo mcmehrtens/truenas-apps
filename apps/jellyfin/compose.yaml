@@ -1,0 +1,27 @@
+# TrueNAS custom app "jellyfin". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+networks:
+  jellyfin-net:
+    external: true
+    name: jellyfin-net
+services:
+  jellyfin:
+    container_name: jellyfin
+    environment:
+      - TZ=America/Chicago
+    image: docker.io/jellyfin/jellyfin:12.4
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.jellyfin.rule=Host(`watch.mehrtens.com`)
+      - traefik.http.routers.jellyfin.tls.certresolver=leresolver
+      - traefik.http.services.jellyfin.loadbalancer.server.port=8096
+      - traefik.docker.network=jellyfin-net
+    networks:
+      - jellyfin-net
+    restart: unless-stopped
+    user: 3005:3005
+    volumes:
+      - /mnt/tank/apps/jellyfin/config:/config:rw
+      - /mnt/tank/apps/jellyfin/cache:/cache:rw
+      - /mnt/tank/media/movies:/media/movies:ro
+      - /mnt/tank/media/shows:/media/shows:ro

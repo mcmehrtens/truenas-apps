@@ -1,0 +1,68 @@
+# TrueNAS custom app "icloud-mcp". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+networks:
+  mcp-egress:
+    driver: bridge
+    name: mcp-egress
+  mcp-gw-net:
+    external: true
+    name: mcp-gw-net
+  mcp-internal:
+    internal: true
+    name: mcp-internal
+services:
+  icloud-mcp:
+    cap_drop:
+      - ALL
+    container_name: icloud-mcp
+    cpus: 0.5
+    env_file: /mnt/tank/apps/icloud-mcp/.env
+    image: ghcr.io/mcmehrtens/icloud-mcp:1
+    mem_limit: 512M
+    networks:
+      - mcp-internal
+      - mcp-egress
+    pids_limit: 128
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: 3004:3004
+  mcp-gateway:
+    cap_drop:
+      - ALL
+    command:
+      - -f
+      - /etc/agentgateway/config.yaml
+    container_name: mcp-gateway
+    cpus: 0.5
+    depends_on:
+      icloud-mcp:
+        condition: service_healthy
+    env_file: /mnt/tank/apps/icloud-mcp/gateway.env
+    extra_hosts:
+      - auth.mehrtens.com:10.0.0.22
+    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=mcp-gw-net
+      - traefik.http.routers.icloud-mcp.rule=Host(`mcp.mehrtens.com`)
+      - traefik.http.routers.icloud-mcp.entrypoints=public-mcp
+      - traefik.http.routers.icloud-mcp.tls.certresolver=leresolver
+      - traefik.http.routers.icloud-mcp.middlewares=mcp-anthropic-only@file,mcp-ratelimit@file
+      - traefik.http.services.icloud-mcp.loadbalancer.server.port=3000
+    mem_limit: 256M
+    networks:
+      - mcp-gw-net
+      - mcp-internal
+    pids_limit: 128
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 3004:3004
+    volumes:
+      - /mnt/tank/apps/icloud-mcp/gateway.yaml:/etc/agentgateway/config.yaml:ro
+      - /mnt/tank/apps/icloud-mcp/backend-token:/etc/agentgateway/backend-token:ro

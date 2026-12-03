@@ -1,0 +1,99 @@
+# TrueNAS custom app "immich". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+name: immich
+networks:
+  immich-internal:
+    driver: bridge
+    name: immich-internal
+  immich-net:
+    external: true
+    name: immich-net
+services:
+  database:
+    cap_drop:
+      - NET_RAW
+    container_name: immich_postgres
+    env_file:
+      - /mnt/tank/apps/immich/.env
+    environment:
+      DB_STORAGE_TYPE: HDD
+      POSTGRES_INITDB_ARGS: --data-checksums
+    healthcheck:
+      disable: false
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    networks:
+      - immich-internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 128mb
+    user: 3010:3010
+    volumes:
+      - /mnt/tank/apps/immich/postgres:/var/lib/postgresql/data
+  immich-machine-learning:
+    cap_drop:
+      - NET_RAW
+    container_name: immich_machine_learning
+    env_file:
+      - /mnt/tank/apps/immich/.env
+    environment:
+      MACHINE_LEARNING_MODEL_REVISION: v2
+    healthcheck:
+      disable: false
+    image: ghcr.io/immich-app/immich-machine-learning:v3.4.2
+    networks:
+      - immich-internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 3010:3010
+    volumes:
+      - /mnt/tank/apps/immich/ml-model-cache:/cache
+      - /mnt/tank/apps/immich/ml-dotcache:/.cache
+      - /mnt/tank/apps/immich/ml-config:/.config
+  immich-server:
+    cap_drop:
+      - NET_RAW
+    container_name: immich_server
+    depends_on:
+      - redis
+      - database
+    env_file:
+      - /mnt/tank/apps/immich/.env
+    extra_hosts:
+      - auth.mehrtens.com:10.0.0.22
+    healthcheck:
+      disable: false
+    image: ghcr.io/immich-app/immich-server:v3.4.2
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.immich.rule=Host(`photos.mehrtens.com`)
+      - traefik.http.routers.immich.entrypoints=websecure,public
+      - traefik.http.routers.immich.tls.certresolver=leresolver
+      - traefik.http.services.immich.loadbalancer.server.port=2283
+      - traefik.docker.network=immich-net
+    networks:
+      - immich-internal
+      - immich-net
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 3010:3010
+    volumes:
+      - /mnt/tank/apps/immich/library:/data
+      - /etc/localtime:/etc/localtime:ro
+  redis:
+    cap_drop:
+      - NET_RAW
+    container_name: immich_redis
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    networks:
+      - immich-internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 3010:3010
+    volumes:
+      - /mnt/tank/apps/immich/redis:/data

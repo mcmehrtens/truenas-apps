@@ -1,0 +1,149 @@
+# truenas-apps
+
+The Docker Compose files for every custom app on the home NAS (TrueNAS SCALE
+25.10), kept current by Renovate and deployed by the NAS itself. The apps stay
+ordinary TrueNAS custom apps (visible and manageable in the Apps UI); this repo
+is just where their YAML lives.
+
+```
+Renovate (GitHub Actions, hourly)
+  → PR bumping a tag/digest in apps/<app>/compose.yaml
+  → CI: lint + every image exists for linux/amd64
+  → patch/minor/digest: automerge once ≥3 days old · major: waits for review
+main
+  → NAS, 02:30 America/Chicago (TrueNAS cron job, root):
+    host/deploy.py --run
+      git pull → for each app whose live config ≠ git:
+        app.update (same as editing the YAML in the UI) → wait healthy
+        → unhealthy? re-apply the previous config, hold that config back
+      → email (only if something happened)
+```
+
+Secrets are not in this repo: every app reads them from `env_file`s under
+`/mnt/tank/apps/<app>/` on the NAS.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `apps/<app>/compose.yaml` | One TrueNAS custom app each; the directory name **is** the TrueNAS app name |
+| `host/deploy.py` | Runs on the NAS: reconcile TrueNAS apps with `apps/` (system Python 3.11, uses the middleware's PyYAML) |
+| `renovate.json` | Update policy (below) |
+| `scripts/lint.sh`, `scripts/check-images.sh` | CI's two jobs; also the pre-push hook |
+
+## Update policy
+
+- **3-day cooldown** (`minimumReleaseAge`) on everything except `icloud-mcp`
+  (Matt's own image; its dependencies already had their cooldown).
+- **Patch, minor and digest** bumps automerge once CI is green; the NAS applies
+  them that night.
+- **Review first** (PR labelled `needs-review`): every major; **minors** of
+  authentik (calendar-versioned, `2026.8` → `2026.10` carries migrations),
+  Immich (minors have needed compose/env changes; patches haven't, v2.0.1 through
+  v3.4.2), and `itzg/minecraft-server` (a new month reads as a minor). For
+  Immich/authentik, run the `compose-diff` skill against the PR's target tag
+  and fold any upstream compose changes into the same PR.
+- **Release dates.** ghcr.io and cr.agentgateway.dev don't give Renovate
+  release dates, so a cooldown could never pass for them. So:
+  - authentik and Jellyfin come from their official Docker Hub images (same
+    digests as ghcr);
+  - Immich server/ML and agentgateway are tracked by their **GitHub releases**
+    (regex managers in `renovate.json`). These are tag-only, without a digest,
+    because a GitHub release has no image digest;
+  - Immich's Postgres image is not tracked; it changes only when Immich's
+    upstream compose changes it.
+- Postgres (authentik) is capped at 16: a major needs a dump/restore.
+- Jellyfin's date-stamped unstable tags and Tailscale's odd (unstable) minors
+  are ignored.
+- GitHub Actions bumps come grouped, never automerge (`needs-allowlist`):
+  allowlist the new SHAs first (see GitHub setup).
+
+**Urgent CVE?** Bump the tag in a PR, merge once CI passes, then deploy it now
+(below) instead of waiting for the night.
+
+## Running deploy.py
+
+On the NAS (`ssh nas`), checkout at `/mnt/tank/apps/truenas-apps`:
+
+```sh
+D=/mnt/tank/apps/truenas-apps/host/deploy.py
+python3 -I $D --dry-run              # what would change (any user)
+python3 -I $D --dry-run immich       # just one app
+python3 -I $D --status               # last run's result, held-back configs
+sudo python3 -I $D --app immich      # deploy one app now (also retries a held-back config)
+sudo python3 -I $D --test-email
+```
+
+The nightly run is a TrueNAS cron job (System → Advanced → Cron Jobs,
+`truenas-apps nightly deploy`). Starting that job with **Run Now** does a full
+run immediately, as root.
+
+What a run does, per app (others first, then `docker-proxy`, `traefik`,
+`tailscale-nas`):
+
+1. Compare `yaml.safe_load(apps/<app>/compose.yaml)` with `app.config <app>`.
+   Equal: in sync, nothing to do.
+2. Different: save the live config to
+   `/mnt/tank/apps/truenas-apps-state/backups/`, then
+   `app.update <app> {custom_compose_config_string}`.
+3. Healthy means the app is `RUNNING`, every service's container is `running`
+   (`healthy` if it has a healthcheck) on exactly the image git names, and it
+   is still that way 30 s later. The run waits up to 10 min.
+4. Not healthy: re-apply the saved config. That git config is then **held
+   back** (in `state.json`) until the app's file changes in git again, or you
+   run `--app`. The email includes the container logs.
+5. Healthy: remove the images it replaced (never forced, so an image still
+   used by any container stays).
+
+- **Git wins.** A change made in the TrueNAS UI to a managed app is reverted
+  that night, and the email says "UI drift reverted". Make changes here.
+- **Deadline:** the 02:30 run starts no app after 03:40, so it stays clear of the
+  04:00 router and vps-relay updates and UniFi's 04:15 reboot. Anything left waits
+  until the next night.
+- Apps installed in TrueNAS but not in `apps/` are left alone. A stopped app is
+  skipped and reported.
+- Email goes to matthew@mehrtens.com through TrueNAS's mail settings
+  (`homelab@mehrtens.com`). There's no email on quiet nights.
+- Log: `/mnt/tank/apps/truenas-apps-state/deploy.log` (+ `.prev`).
+
+### Adding an app
+
+Create it in the TrueNAS UI (Apps → Discover → Custom App → Install via YAML)
+under the name you'll use here, add `apps/<name>/compose.yaml` with the same YAML
+in a PR, and merge. Image tags must be literal (no `${VAR}`); lint enforces this.
+
+### Rolling back
+
+`git revert` the bump in a PR and merge; the next run (or `--app`) applies it.
+A previous live config is also in `backups/` (JSON). To restore one by hand:
+`midclt call -job app.update <app> "{\"custom_compose_config\": $(cat <file>)}"`.
+
+## Security
+
+`main` is applied as root on the NAS, and a compose file can mount anything.
+So **who can change `main` is the security boundary**, same as vps-relay:
+
+1. **Renovate app:** install the existing Renovate GitHub App on this repo
+   (*Only select repositories*); add Actions secrets `RENOVATE_CLIENT_ID` and
+   `RENOVATE_APP_PRIVATE_KEY`.
+2. **General:** squash merging only; Allow auto-merge; Automatically delete
+   head branches.
+3. **Ruleset `main`** (no bypass list): restrict deletions, block force pushes,
+   linear history, signed commits, PR required (0 approvals, dismiss stale,
+   conversation resolution, squash only), and required checks `lint` + `images`
+   from GitHub Actions, with branches required to be up to date. **Ruleset
+   `tags`:** all tags, creation/update/deletion blocked.
+4. **Actions:** selected actions only, pinned to full SHAs. Allowlist exactly:
+   `grep -rhoE 'uses: [^ ]+@[0-9a-f]{40}' .github/workflows | cut -d' ' -f2 | sort -u`.
+   Workflow permissions: read; don't let Actions create or approve PRs. Fork PRs
+   need approval.
+
+The NAS pulls over HTTPS anonymously (public repo), so it has no credentials to
+GitHub.
+
+## Notes
+
+- `/mnt/tank/apps/authentik/docker-compose.yml` (Feb 2026) is a stale leftover.
+  TrueNAS doesn't read it; the authentik app's config is `apps/authentik/compose.yaml`.
+- Local checks: `scripts/lint.sh && scripts/check-images.sh` (needs Docker), or
+  `git config core.hooksPath .githooks` to run them on every push.

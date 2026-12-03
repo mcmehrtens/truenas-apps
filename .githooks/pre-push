@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run CI's gates before anything leaves this machine (needs Docker running).
+# Enable per clone: git config core.hooksPath .githooks
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+"$root/scripts/lint.sh"
+"$root/scripts/check-images.sh"

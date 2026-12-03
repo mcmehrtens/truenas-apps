@@ -1,0 +1,31 @@
+# TrueNAS custom app "docker-proxy". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+networks:
+  docker-proxynet:
+    external: true
+    name: docker-proxynet
+services:
+  docker-proxy:
+    cap_drop:
+      - ALL
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      - -allowfrom=traefik
+      - -allowGET=/v1\..{1,2}/(version|containers/.*|events.*)
+      - -allowbindmountfrom=/var/log,/tmp
+      - -allowHEAD=/_ping
+      - -watchdoginterval=3600
+      - -stoponwatchdog
+      - -shutdowngracetime=5
+    image: wollomatic/socket-proxy:1.14.0
+    mem_limit: 64M
+    networks:
+      - docker-proxynet
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges
+    user: 65534:999
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Static checks. CI's `lint` job runs exactly this; so does the pre-push hook.
+# Every tool runs from a digest-pinned image that Renovate keeps current.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+# renovate: datasource=docker depName=koalaman/shellcheck
+SHELLCHECK_IMAGE="koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
+# renovate: datasource=docker depName=rhysd/actionlint
+ACTIONLINT_IMAGE="rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+# zizmor's own image is on ghcr.io, which gives Renovate no release dates, so the
+# 3-day cooldown can't apply to it. Install the pinned PyPI releases instead.
+# renovate: datasource=docker depName=python
+PYTHON_IMAGE="python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+# renovate: datasource=pypi depName=zizmor
+ZIZMOR_VERSION="1.33.1"
+# renovate: datasource=pypi depName=ruff
+RUFF_VERSION="0.17.6"
+
+step() { printf '\n==> %s\n' "$*"; }
+run_in() { docker run --rm -v "$PWD:/repo:ro" -w /repo "$@"; }
+pip_env=(-e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PIP_ROOT_USER_ACTION=ignore)
+
+step "shellcheck"
+git ls-files -z '*.sh' '.githooks/*' | xargs -0 docker run --rm -v "$PWD:/repo:ro" -w /repo "$SHELLCHECK_IMAGE" --severity=warning
+
+step "actionlint"
+run_in "$ACTIONLINT_IMAGE" -color=false
+
+step "zizmor (workflow security)"
+format=plain
+if [[ -n ${GITHUB_ACTIONS:-} ]]; then format=github; fi
+run_in "${pip_env[@]}" "$PYTHON_IMAGE" \
+    sh -c "pip install -q --no-cache-dir zizmor==$ZIZMOR_VERSION && zizmor --offline --format=$format .github/workflows"
+
+step "ruff (host/deploy.py must run on the NAS's Python 3.11)"
+run_in "${pip_env[@]}" -e RUFF_CACHE_DIR=/tmp/ruff "$PYTHON_IMAGE" \
+    sh -c "pip install -q --no-cache-dir ruff==$RUFF_VERSION && ruff check --target-version py311 host && ruff format --check --target-version py311 host"
+
+step "JSON parses"
+git ls-files -z '*.json' | xargs -0 python3 -c 'import json, sys; [json.load(open(f)) for f in sys.argv[1:]]'
+
+step "compose files"
+# The env_files are absolute paths on the NAS (/mnt/tank/apps/...), so don't resolve them.
+for f in apps/*/compose.yaml; do
+    echo "$f"
+    docker compose -f "$f" config --quiet --no-env-resolution
+    # Every image must be a literal: TrueNAS has no .env for interpolation, and
+    # Renovate can't read ${VAR:-default} tags.
+    if docker compose -f "$f" config --no-interpolate --no-env-resolution --images | grep -q '\$'; then
+        echo "  image uses \${...} interpolation -- write the tag out" >&2
+        exit 1
+    fi
+done
+
+printf '\nAll lint checks passed.\n'

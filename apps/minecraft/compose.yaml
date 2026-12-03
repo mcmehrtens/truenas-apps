@@ -1,0 +1,46 @@
+# TrueNAS custom app "minecraft". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+networks:
+  minecraft-net:
+    external: true
+    name: minecraft-net
+services:
+  minecraft:
+    container_name: minecraft
+    env_file: /mnt/tank/apps/minecraft/.env
+    environment:
+      - EULA=TRUE
+      - TZ=America/Chicago
+      - UID=3009
+      - GID=3009
+      - TYPE=PAPER
+      - VERSION=26.2
+      - MEMORY=6G
+      - DIFFICULTY=normal
+      - MOTD=mehrtens.com
+      - ENABLE_RCON=true
+      - WHITELIST=mattrat9
+      - ENFORCE_WHITELIST=true
+      - OPS=mattrat9
+      - OP_PERMISSION_LEVEL=4
+      - ONLINE_MODE=true
+      - PAUSE_WHEN_EMPTY_SECONDS=60
+      - MAX_PLAYERS=5
+      - USE_AIKAR_FLAGS=true
+      - SPAWN_PROTECTION=0
+      - SEED=Apple
+    image: itzg/minecraft-server:2026.11.1-java25
+    labels:
+      - traefik.enable=true
+      - traefik.tcp.routers.minecraft.rule=HostSNI(`*`)
+      - traefik.tcp.routers.minecraft.entrypoints=minecraft
+      - traefik.tcp.services.minecraft.loadbalancer.server.port=25565
+      - traefik.docker.network=minecraft-net
+    mem_limit: 8G
+    networks:
+      - minecraft-net
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    volumes:
+      - /mnt/tank/apps/minecraft/data:/data

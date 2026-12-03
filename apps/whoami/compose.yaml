@@ -1,0 +1,23 @@
+# TrueNAS custom app "whoami". This file is the source of truth: host/deploy.py applies it
+# nightly with app.update, and edits made in the TrueNAS UI are reverted.
+networks:
+  whoami-net:
+    external: true
+    name: whoami-net
+services:
+  whoami:
+    cap_drop:
+      - ALL
+    cpus: 0.25
+    image: traefik/whoami:v1.12.0
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.whoami.rule=Host(`whoami.mehrtens.com`)
+      - traefik.http.routers.whoami.tls.certresolver=leresolver
+      - traefik.http.routers.whoami.middlewares=authentik@docker
+      - traefik.docker.network=whoami-net
+    mem_limit: 64M
+    networks:
+      - whoami-net
+    read_only: true
+    user: 568:568
