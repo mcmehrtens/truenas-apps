@@ -96,8 +96,19 @@ class MidError(RuntimeError):
     pass
 
 
+def midclt_prefix() -> list[str]:
+    """TrueNAS only lets *non-interactive* root use the middleware socket (cron,
+    services). Root reached by `sudo` from an SSH login is authenticated as the
+    `root` account, which has no roles, and is refused ("Not authenticated").
+    So under sudo, talk to the middleware as the admin who ran sudo."""
+    user = os.environ.get("SUDO_USER")
+    if os.geteuid() == 0 and user and user != "root":
+        return ["/usr/sbin/runuser", "-u", user, "--"]
+    return []
+
+
 def midclt(method: str, *args, job: bool = False, timeout: int = 120):
-    cmd = ["midclt", "call"]
+    cmd = [*midclt_prefix(), "midclt", "call"]
     if job:
         cmd.append("--job")
     cmd.append(method)
