@@ -89,7 +89,7 @@
       ]
     },
     {
-      "description": "These images are tracked by the github-releases custom managers above (or by hand), not by the compose manager. The Immich Postgres image only changes when Immich's upstream compose changes it: carry it over with compose-diff on an Immich minor.",
+      "description": "These images are tracked by the github-releases custom managers above (or by hand), not by the compose manager. Immich's Postgres and Valkey images (both digest-pinned upstream) only change when Immich's release compose changes them: carry them over with compose-diff on an Immich minor (patch releases have never touched them).",
       "matchManagers": [
         "docker-compose"
       ],
@@ -97,7 +97,8 @@
         "ghcr.io/immich-app/immich-server",
         "ghcr.io/immich-app/immich-machine-learning",
         "ghcr.io/immich-app/postgres",
-        "cr.agentgateway.dev/agentgateway"
+        "cr.agentgateway.dev/agentgateway",
+        "docker.io/valkey/valkey"
       ],
       "enabled": false
     },
