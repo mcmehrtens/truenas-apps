@@ -122,7 +122,15 @@ def midclt(method: str, *args, job: bool = False, timeout: int = 120):
         raise MidError(f"{method}: " + (" | ".join(err[-5:]) or f"exit {p.returncode}"))
     if job:
         return None  # -job also prints progress lines; the result isn't needed
-    return json.loads(p.stdout) if p.stdout.strip() else None
+    text = p.stdout.strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        # midclt prints int/str results with print(), not json.dumps(): a bool
+        # comes out as `True`, a string unquoted (app.image.delete returns True).
+        return {"True": True, "False": False}.get(text, text)
 
 
 def installed_apps() -> dict[str, dict]:
@@ -359,7 +367,12 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
         rep.deployed.append(app)
         what = "UI drift reverted" if kind == "drift" else "updated"
         rep.details.append(f"{app}: {what}\n  " + "\n  ".join(change))
-        remove_images(set(images(live).values()) - set(images(desired).values()))
+        # Cleanup only: a failure here must not turn a healthy update into a failure.
+        try:
+            remove_images(set(images(live).values()) - set(images(desired).values()))
+        except Exception as e:  # noqa: BLE001
+            rep.warnings.append(f"{app}: updated, but removing its old images failed: {e}")
+            log(f"{app}: WARNING: removing old images failed: {e}")
         return
 
     log(f"{app}: FAILED -- {error}")
