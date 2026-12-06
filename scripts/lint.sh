@@ -48,7 +48,10 @@ for f in apps/*/compose.yaml; do
     docker compose -f "$f" config --quiet --no-env-resolution
     # Every image must be a literal: TrueNAS has no .env for interpolation, and
     # Renovate can't read ${VAR:-default} tags.
-    if docker compose -f "$f" config --no-interpolate --no-env-resolution --images | grep -q '\$'; then
+    # Capture first: piping into grep -q races under pipefail (SC2337), and a
+    # failing docker compose now stops the lint instead of passing silently.
+    images=$(docker compose -f "$f" config --no-interpolate --no-env-resolution --images)
+    if [[ $images == *'$'* ]]; then
         echo "  image uses \${...} interpolation -- write the tag out" >&2
         exit 1
     fi
