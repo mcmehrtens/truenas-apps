@@ -6,23 +6,24 @@
     "docker:pinDigests"
   ],
   "timezone": "America/Chicago",
-  "labels": [
-    "dependencies"
-  ],
-  "reviewers": [
-    "mcmehrtens"
-  ],
+  "labels": ["dependencies"],
+  "reviewers": ["mcmehrtens"],
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["dependencies", "security"],
+    "automerge": true,
+    "minimumReleaseAge": "3 days"
+  },
+  "osvVulnerabilityAlerts": true,
   "customManagers": [
     {
       "description": "Immich server + ML from ghcr.io, which gives Renovate no release dates (so minimumReleaseAge could never pass). Track the GitHub release instead: same tag names, and its date drives the cooldown. Tag-only, no digest: a github-releases lookup can't produce an image digest.",
       "customType": "regex",
-      "managerFilePatterns": [
-        "/^apps/immich/compose\\.yaml$/"
-      ],
+      "managerFilePatterns": ["/^apps/immich/compose\\.yaml$/"],
       "matchStrings": [
         "image: ghcr\\.io/immich-app/immich-(?:server|machine-learning):(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\n"
       ],
@@ -32,9 +33,7 @@
     {
       "description": "agentgateway from cr.agentgateway.dev (no release dates): same trick as Immich, dated by its GitHub release. Tag-only for the same reason.",
       "customType": "regex",
-      "managerFilePatterns": [
-        "/^apps/icloud-mcp/compose\\.yaml$/"
-      ],
+      "managerFilePatterns": ["/^apps/icloud-mcp/compose\\.yaml$/"],
       "matchStrings": [
         "image: cr\\.agentgateway\\.dev/agentgateway:(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\n"
       ],
@@ -44,9 +43,7 @@
     {
       "description": "CI tool images pinned in scripts (shellcheck, actionlint, python for zizmor).",
       "customType": "regex",
-      "managerFilePatterns": [
-        "/^scripts/.+\\.sh$/"
-      ],
+      "managerFilePatterns": ["/^scripts/.+\\.sh$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+=\"[^:\"]+:(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\""
       ]
@@ -54,9 +51,7 @@
     {
       "description": "CI tools installed from PyPI at a pinned version (zizmor, ruff).",
       "customType": "regex",
-      "managerFilePatterns": [
-        "/^scripts/.+\\.sh$/"
-      ],
+      "managerFilePatterns": ["/^scripts/.+\\.sh$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>pypi) depName=(?<depName>\\S+)\\n[A-Z_]+=\"(?<currentValue>[^\"]+)\""
       ]
@@ -65,34 +60,18 @@
   "packageRules": [
     {
       "description": "Patch, minor and digest bumps merge themselves once CI is green; the NAS deploys them at 02:30.",
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pin",
-        "pinDigest",
-        "digest"
-      ],
-      "automerge": true,
-      "automergeType": "pr",
-      "platformAutomerge": true
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "automerge": true
     },
     {
       "description": "Major bumps always get a PR for a human to review (run compose-diff first for Immich/authentik).",
-      "matchUpdateTypes": [
-        "major"
-      ],
+      "matchUpdateTypes": ["major"],
       "automerge": false,
-      "labels": [
-        "dependencies",
-        "major",
-        "needs-review"
-      ]
+      "labels": ["dependencies", "major", "needs-review"]
     },
     {
       "description": "Not tracked by the compose manager. Immich server/ML and agentgateway: tracked by the github-releases custom managers above. Supporting images of Immich (Postgres, Valkey) and authentik (Postgres) follow ONLY the app's official release compose: they change when that compose changes them, carried over with compose-diff on the app's (manual) minor bump. Patch releases have never touched them.",
-      "matchManagers": [
-        "docker-compose"
-      ],
+      "matchManagers": ["docker-compose"],
       "matchPackageNames": [
         "ghcr.io/immich-app/immich-server",
         "ghcr.io/immich-app/immich-machine-learning",
@@ -106,9 +85,7 @@
     },
     {
       "description": "Immich: server and ML must move together. Minors have historically needed compose/env changes, so they wait for review; patches (identical compose + example.env for every patch v2.0.1 to v3.4.2) merge themselves.",
-      "matchPackageNames": [
-        "immich-app/immich"
-      ],
+      "matchPackageNames": ["immich-app/immich"],
       "groupName": "immich"
     },
     {
@@ -119,61 +96,37 @@
         "immich-app/immich",
         "itzg/**"
       ],
-      "matchUpdateTypes": [
-        "minor"
-      ],
+      "matchUpdateTypes": ["minor"],
       "automerge": false,
-      "labels": [
-        "dependencies",
-        "needs-review"
-      ]
+      "labels": ["dependencies", "needs-review"]
     },
     {
       "description": "Jellyfin also publishes date-stamped unstable builds (e.g. 2026113016) that would read as a huge major.",
-      "matchPackageNames": [
-        "jellyfin/jellyfin",
-        "docker.io/jellyfin/jellyfin"
-      ],
+      "matchPackageNames": ["jellyfin/jellyfin", "docker.io/jellyfin/jellyfin"],
       "allowedVersions": "<1000"
     },
     {
       "description": "Tailscale: odd minors are unstable track releases; only follow stable (even) minors.",
-      "matchPackageNames": [
-        "tailscale/tailscale"
-      ],
+      "matchPackageNames": ["tailscale/tailscale"],
       "allowedVersions": "/^v\\d+\\.\\d*[02468]\\.\\d+$/"
     },
     {
       "description": "Matt's own image (mcmehrtens/icloud-mcp's daily release publishes MAJOR.MINOR.PATCH, PATCH auto-incrementing): no cooldown, take each release as soon as it's published. Patches automerge like any other; a MAJOR bump (a tool rename that breaks gateway.yaml's allowlist) waits for review via the major rule.",
-      "matchPackageNames": [
-        "ghcr.io/mcmehrtens/icloud-mcp"
-      ],
+      "matchPackageNames": ["ghcr.io/mcmehrtens/icloud-mcp"],
       "minimumReleaseAge": null
     },
     {
       "description": "agentgateway is the MCP connector's auth gateway: every bump (even a patch) waits for review, because the icloud-mcp-maintenance skill runs its gateway harness (11 checks, config compatibility, no warnings) against the new tag before merging.",
-      "matchPackageNames": [
-        "agentgateway/agentgateway"
-      ],
+      "matchPackageNames": ["agentgateway/agentgateway"],
       "automerge": false,
-      "labels": [
-        "dependencies",
-        "needs-review",
-        "needs-harness"
-      ]
+      "labels": ["dependencies", "needs-review", "needs-harness"]
     },
     {
       "description": "All GitHub Actions bumps in one PR. Never automerged: the repo's Actions allowlist pins exact SHAs, so each bump needs its new SHAs allowlisted first (the PR fails with startup_failure until then).",
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "groupName": "github actions",
       "automerge": false,
-      "labels": [
-        "dependencies",
-        "actions",
-        "needs-allowlist"
-      ]
+      "labels": ["dependencies", "actions", "needs-allowlist"]
     }
   ]
 }
