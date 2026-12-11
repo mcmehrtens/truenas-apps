@@ -1,13 +1,20 @@
 name: renovate
 
 # Self-hosted Renovate with a GitHub App token, so its PRs trigger the gating CI
-# (PRs made with the default GITHUB_TOKEN would not). Scheduled hourly so
-# Dependency Dashboard checkboxes act within the hour and open PRs stay rebased;
+# (PRs made with the default GITHUB_TOKEN would not). Runs on every push to main:
+# the main ruleset requires PR branches to be up to date, so each automerge leaves
+# its sibling PRs behind, and this rerun rebases them so the next one can merge.
+# A batch of automerge PRs lands one after another, minutes apart, instead of one
+# per scheduled run. The concurrency group keeps at most one run queued, so a burst
+# of merges collapses into a single follow-up run.
+# Also scheduled hourly so Dependency Dashboard checkboxes act within the hour;
 # GitHub actually starts only a few of these a day. The 3-day minimumReleaseAge
 # in renovate.json does the batching. Minute 23 avoids top-of-hour delays.
 # Run it now with `gh workflow run renovate.yaml` (add `-f logLevel=debug` to troubleshoot).
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
