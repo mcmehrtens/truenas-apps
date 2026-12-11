@@ -6,7 +6,7 @@ ordinary TrueNAS custom apps (visible and manageable in the Apps UI); this repo
 is just where their YAML lives.
 
 ```
-Renovate (GitHub Actions, hourly)
+Renovate (GitHub Actions, hourly + on every push to main)
   → PR bumping a tag/digest in apps/<app>/compose.yaml
   → CI: lint + every image exists for linux/amd64
   → patch/minor/digest: automerge once ≥3 days old · major: waits for review
