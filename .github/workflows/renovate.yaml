@@ -9,14 +9,14 @@ name: renovate
 # of merges collapses into a single follow-up run.
 # Also scheduled hourly so Dependency Dashboard checkboxes act within the hour;
 # GitHub actually starts only a few of these a day. The 3-day minimumReleaseAge
-# in renovate.json does the batching. Minute 23 avoids top-of-hour delays.
+# in renovate.json does the batching. Minute 41 avoids top-of-hour delays, and each of my repos uses its own minute.
 # Run it now with `gh workflow run renovate.yaml` (add `-f logLevel=debug` to troubleshoot).
 
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "23 * * * *"
+    - cron: "41 * * * *"
   workflow_dispatch:
     inputs:
       logLevel:
