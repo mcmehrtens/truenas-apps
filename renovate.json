@@ -16,6 +16,16 @@
   "internalChecksFilter": "strict",
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "automerge": true,
+    "minimumReleaseAge": "3 days"
+  },
+  "osvVulnerabilityAlerts": true,
   "customManagers": [
     {
       "description": "Immich server + ML from ghcr.io, which gives Renovate no release dates (so minimumReleaseAge could never pass). Track the GitHub release instead: same tag names, and its date drives the cooldown. Tag-only, no digest: a github-releases lookup can't produce an image digest.",
