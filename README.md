@@ -130,12 +130,15 @@ So **who can change `main` is the security boundary**, same as vps-relay:
 1. **Renovate app:** install the existing Renovate GitHub App on this repo
    (*Only select repositories*); add Actions secrets `RENOVATE_CLIENT_ID` and
    `RENOVATE_APP_PRIVATE_KEY`.
-2. **General:** squash merging only; Allow auto-merge; Automatically delete
-   head branches.
+2. **General:** squash merging only; Allow auto-merge; always suggest updating
+   PR branches; Automatically delete head branches; require sign-off on
+   web-based commits; immutable releases. **Code security:** CodeQL default
+   setup, Extended query suite.
 3. **Ruleset `main`** (no bypass list): restrict deletions, block force pushes,
    linear history, signed commits, PR required (0 approvals, dismiss stale,
    conversation resolution, squash only), and required checks `lint` + `images`
-   from GitHub Actions, with branches required to be up to date. **Ruleset
+   from GitHub Actions, with branches required to be up to date, and code
+   scanning results from **CodeQL** (all alerts) required. **Ruleset
    `tags`:** all tags, creation/update/deletion blocked.
 4. **Actions:** selected actions only, pinned to full SHAs. Allowlist exactly:
    `grep -rhoE 'uses: [^ ]+@[0-9a-f]{40}' .github/workflows | cut -d' ' -f2 | sort -u`.
