@@ -137,8 +137,10 @@ So **who can change `main` is the security boundary**, same as vps-relay:
 3. **Ruleset `main`** (no bypass list): restrict deletions, block force pushes,
    linear history, signed commits, PR required (0 approvals, dismiss stale,
    conversation resolution, squash only), and required checks `lint` + `images`
-   from GitHub Actions, with branches required to be up to date, and code
-   scanning results from **CodeQL** (all alerts) required. **Ruleset
+   from GitHub Actions, with branches required to be up to date. CodeQL reports
+   on PRs but doesn't gate merging: only what `scripts/lint.sh` and
+   `scripts/check-images.sh` check (the same as the pre-push hook) may block a
+   merge. **Ruleset
    `tags`:** all tags, creation/update/deletion blocked.
 4. **Actions:** selected actions only, pinned to full SHAs. Allowlist exactly:
    `grep -rhoE 'uses: [^ ]+@[0-9a-f]{40}' .github/workflows | cut -d' ' -f2 | sort -u`.
