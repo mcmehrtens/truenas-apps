@@ -524,7 +524,7 @@ def take_lock() -> int:
     if ENV_LOCK_FD in os.environ:  # inherited from --run across the exec
         return int(os.environ[ENV_LOCK_FD])
     STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
-    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
