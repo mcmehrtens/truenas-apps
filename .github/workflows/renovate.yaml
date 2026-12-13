@@ -3,7 +3,8 @@ name: renovate
 # Self-hosted Renovate with a GitHub App token, so its PRs trigger the gating CI
 # (PRs made with the default GITHUB_TOKEN would not). Runs on every push to main:
 # the main ruleset requires PR branches to be up to date, so each automerge leaves
-# its sibling PRs behind, and this rerun rebases them so the next one can merge.
+# its sibling PRs behind, and this rerun rebases them so the next one can merge
+# (the rebase-label step below covers the case Renovate would skip).
 # A batch of automerge PRs lands one after another, minutes apart, instead of one
 # per scheduled run. The concurrency group keeps at most one run queued, so a burst
 # of merges collapses into a single follow-up run.
@@ -55,6 +56,31 @@ jobs:
           permission-statuses: write
           permission-vulnerability-alerts: read
           permission-administration: read # detect branch protection for automerge
+
+      # After a merge, Renovate rebuilds each PR left behind on the new base but only
+      # pushes if the rebuilt files differ from the branch's. A PR that already holds
+      # what just merged (lock file maintenance picks up every bump a sibling PR makes)
+      # rebuilds identically, so it is never pushed, stays behind, and the up-to-date
+      # rule blocks its automerge for good. The rebase label forces the push (Renovate
+      # removes the label itself). Only automerge Renovate PRs that are behind get it.
+      # A failure here must not stop the Renovate run, hence continue-on-error.
+      - name: Request a rebase of automerge PRs left behind
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BASE: main
+        run: |
+          gh pr list --repo "$REPO" --base "$BASE" --state open --limit 100 \
+            --json number,headRefName,headRefOid,autoMergeRequest \
+            --jq '.[] | select(.autoMergeRequest != null and (.headRefName | startswith("renovate/"))) | "\(.number) \(.headRefOid)"' |
+            while read -r pr sha; do
+              behind=$(gh api "repos/$REPO/compare/$BASE...$sha" --jq .behind_by)
+              if [ "$behind" -gt 0 ]; then
+                gh api --method POST "repos/$REPO/issues/$pr/labels" -f "labels[]=rebase" --silent
+                echo "#$pr is $behind commit(s) behind $BASE: labeled rebase"
+              fi
+            done
 
       - name: Renovate
         uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
