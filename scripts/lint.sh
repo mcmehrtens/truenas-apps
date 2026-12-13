@@ -16,7 +16,7 @@ PYTHON_IMAGE="python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7acca
 # renovate: datasource=pypi depName=zizmor
 ZIZMOR_VERSION="1.33.1"
 # renovate: datasource=pypi depName=ruff
-RUFF_VERSION="0.17.6"
+RUFF_VERSION="0.17.7"
 
 step() { printf '\n==> %s\n' "$*"; }
 run_in() { docker run --rm -v "$PWD:/repo:ro" -w /repo "$@"; }
