@@ -13,7 +13,7 @@
 
 services:
   icloud-mcp:
-    image: ghcr.io/mcmehrtens/icloud-mcp:1.0.21@sha256:3f3b5e4e554ace02986ba006589bb2726e1ecabfe35f283e22346d0ea62a27ba
+    image: ghcr.io/mcmehrtens/icloud-mcp:1.0.22@sha256:836ec7518a2637dd816a1aa2ea75d406d9da70e2abab0c74976b4c6a4b319f50
     container_name: icloud-mcp
     env_file: /mnt/tank/apps/icloud-mcp/.env
     networks:
