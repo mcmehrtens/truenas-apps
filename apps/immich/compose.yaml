@@ -40,7 +40,7 @@ services:
       MACHINE_LEARNING_MODEL_REVISION: v2
     healthcheck:
       disable: false
-    image: ghcr.io/immich-app/immich-machine-learning:v3.4.2
+    image: ghcr.io/immich-app/immich-machine-learning:v3.4.3
     networks:
       - immich-internal
     restart: unless-stopped
@@ -64,7 +64,7 @@ services:
       - auth.mehrtens.com:10.0.0.22
     healthcheck:
       disable: false
-    image: ghcr.io/immich-app/immich-server:v3.4.2
+    image: ghcr.io/immich-app/immich-server:v3.4.3
     labels:
       - traefik.enable=true
       - traefik.http.routers.immich.rule=Host(`photos.mehrtens.com`)
