@@ -147,6 +147,14 @@
       "groupName": null,
       "automerge": false,
       "labels": ["dependencies", "actions", "needs-review"]
+    },
+    {
+      "description": "The CVE scanner releases a pre-1.0 minor every week or two and needs to stay current to read its database. It can't block or deploy anything, and a version that doesn't work raises an alert (no check-in), so it merges itself, in its own PR.",
+      "matchPackageNames": ["docker.io/anchore/grype"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "CVE scanner",
+      "automerge": true,
+      "labels": ["dependencies"]
     }
   ]
 }
