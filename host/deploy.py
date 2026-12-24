@@ -370,9 +370,11 @@ def container_logs(app: str) -> str:
 def https_get(host: str, path: str, addr: str, port: int = 443, preamble: bytes = b"") -> tuple[int, float]:
     """GET https://host/path from the server at addr. Returns the HTTP status and how many
     days the certificate has left. An invalid certificate raises."""
+    tls = ssl.create_default_context()
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
     with socket.create_connection((addr, port), timeout=10) as raw:
         raw.sendall(preamble)
-        with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as s:
+        with tls.wrap_socket(raw, server_hostname=host) as s:
             expires = ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
             s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
             with s.makefile("rb") as f:
