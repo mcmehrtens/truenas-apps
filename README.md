@@ -15,8 +15,10 @@ main
     host/deploy.py --run
       git pull → for each app whose live config ≠ git:
         app.update (same as editing the YAML in the UI) → wait healthy
-        → unhealthy? re-apply the previous config, hold that config back
-      → email (only if something happened)
+        → test it through Traefik
+        → unhealthy or not answering? re-apply the previous config, hold that config back
+      → email (only if something happened) · ping Healthchecks.io (always)
+  → every 10 min: host/deploy.py --probe → test every app, ping Healthchecks.io
 ```
 
 Secrets are not in this repo: every app reads them from `env_file`s under
@@ -88,6 +90,7 @@ python3 -I $D --dry-run              # what would change (any user)
 python3 -I $D --dry-run immich       # just one app
 python3 -I $D --status               # last run's result, held-back configs
 sudo python3 -I $D --app immich      # deploy one app now (also retries a held-back config)
+sudo python3 -I $D --probe           # test every app through Traefik now
 sudo python3 -I $D --test-email
 ```
 
@@ -105,7 +108,10 @@ What a run does, per app (others first, then `docker-proxy`, `traefik`,
    `app.update <app> {custom_compose_config_string}`.
 3. Healthy means the app is `RUNNING`, every service's container is `running`
    (`healthy` if it has a healthcheck) on exactly the image git names, and it
-   is still that way 30 s later. The run waits up to 10 min.
+   is still that way 30 s later. The run waits up to 10 min. Then the app must
+   answer through Traefik (`PROBES` in `deploy.py`; for `traefik` and
+   `docker-proxy`, every app must). A probe that already failed before the
+   update doesn't count against it.
 4. Not healthy: re-apply the saved config. That git config is then **held
    back** (in `state.json`) until the app's file changes in git again, or you
    run `--app`. The email includes the container logs.
@@ -117,11 +123,39 @@ What a run does, per app (others first, then `docker-proxy`, `traefik`,
 - **Deadline:** the 02:30 run starts no app after 03:40, so it stays clear of the
   04:00 router and vps-relay updates and UniFi's 04:15 reboot. Anything left waits
   until the next night.
-- Apps installed in TrueNAS but not in `apps/` are left alone. A stopped app is
-  skipped and reported.
+- Apps installed in TrueNAS but not in `apps/` are left alone. A stopped or
+  crashed app is left alone and reported. To stop an app for good, remove its
+  directory from `apps/`, or the alert stays on and hides the next problem.
 - Email goes to matthew@mehrtens.com through TrueNAS's mail settings
   (`homelab@mehrtens.com`). There's no email on quiet nights.
 - Log: `/mnt/tank/apps/truenas-apps-state/deploy.log` (+ `.prev`).
+
+### Alerts
+
+Email needs the script to run and the mail login to work, so it can't report a run
+that never happened. [Healthchecks.io](https://healthchecks.io) does: it alerts when a
+check fails or goes quiet.
+
+| Check (slug) | Schedule | Grace | Succeeds when |
+| --- | --- | --- | --- |
+| `nas-apps-deploy` | cron `30 2 * * *`, America/Chicago | 2 hours | `git pull` worked, every app is up on the version in git, nothing is held back, and any email was sent |
+| `nas-apps-probe` | every 10 minutes | 20 minutes | every probe passes (or a deploy is running) |
+
+A failed deploy alerts at once. A failed probe is only logged on the check, which
+alerts when none has passed for 30 minutes, so a restart doesn't. The pings carry the
+list of problems, never container logs.
+
+Setup on the NAS, once:
+
+```sh
+# the ping key from the Healthchecks.io project's settings
+sudo install -m 600 /dev/stdin /mnt/tank/apps/truenas-apps-state/healthchecks-ping-key
+```
+
+Paste the key, then press Enter and Ctrl-D. In System → Advanced → Cron Jobs, add
+`python3 -I /mnt/tank/apps/truenas-apps/host/deploy.py --probe` as root, schedule
+`5-59/10 * * * *`, with standard output hidden. Give `root` an email address (Credentials →
+Users), because TrueNAS mails a cron job's errors to its user.
 
 ### Adding an app
 
