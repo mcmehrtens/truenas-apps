@@ -8,16 +8,18 @@ name: renovate
 # A batch of automerge PRs lands one after another, minutes apart, instead of one
 # per scheduled run. The concurrency group keeps at most one run queued, so a burst
 # of merges collapses into a single follow-up run.
-# Also scheduled hourly so Dependency Dashboard checkboxes act within the hour;
-# GitHub actually starts only a few of these a day. The 3-day minimumReleaseAge
-# in renovate.json does the batching. Minute 41 avoids top-of-hour delays, and each of my repos uses its own minute.
+# Also runs once a day at 07:17 Chicago time: after icloud-mcp's daily release (05:47), so
+# that image ships the same night, and as long as possible before the NAS's next 02:30
+# deploy, because GitHub starts daily runs hours late (about 8, up to 22, in December
+# 2026). Dependency Dashboard checkboxes act on the next run.
 # Run it now with `gh workflow run renovate.yaml` (add `-f logLevel=debug` to troubleshoot).
 
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "41 * * * *"
+    - cron: "17 7 * * *"
+      timezone: "America/Chicago"
   workflow_dispatch:
     inputs:
       logLevel:
@@ -86,6 +88,10 @@ jobs:
         uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
+          # Without this the action runs whatever `renovate:45` points to that minute, with
+          # a token that can write to this repo. Renovate updates the pin once a version is
+          # 7 days old. From Docker Hub because ghcr.io gives Renovate no release dates.
+          renovate-image: docker.io/renovate/renovate:45.40.2@sha256:a850401774638d4f30761c02999134b5555eb820335a389c5238113ad0e1e0e0
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}
