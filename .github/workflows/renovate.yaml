@@ -101,3 +101,42 @@ jobs:
           # (traefik, python, itzg/minecraft-server) could never update or pin.
           # Stopping at page 10 keeps the newest 1000 tags, dates included.
           RENOVATE_DOCKER_MAX_PAGES: "10"
+          # By default Renovate exits 0 even when it gave up (invalid config, rate limit,
+          # registry down), and the check-in below would then report a success.
+          RENOVATE_EXIT_CODE_FOR_ERRORS: "true"
+          # The action shares /tmp with the container. Renovate lowercases this path.
+          RENOVATE_LOG_FILE: /tmp/renovate-log.ndjson
+          RENOVATE_LOG_FILE_LEVEL: info
+
+      # A repo that Renovate finds blocked, archived or renamed still exits 0, so read from
+      # its log how the run ended.
+      - name: Check that Renovate finished
+        run: |
+          result=$(jq -rn '[inputs | select(.msg == "Repository finished")] | last | .result' /tmp/renovate-log.ndjson)
+          echo "Renovate's result: $result"
+          [[ $result == "done" || $result == "automerged" ]]
+
+      # Healthchecks.io alerts when these pings stop: Renovate failed, or GitHub stopped
+      # running this workflow (it can do that without telling anyone). It also alerts, at
+      # once, when a PR that should have merged itself is still open after 2 days. A ping
+      # that can't be sent only warns: the missing ping alerts.
+      - name: Check in with Healthchecks.io
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PING_KEY: ${{ secrets.HEALTHCHECKS_PING_KEY }}
+          CHECK: truenas-apps-renovate
+        run: |
+          stuck=$(gh pr list --repo "$REPO" --state open --limit 100 \
+            --json number,title,createdAt,headRefName,labels \
+            --jq '.[] | select((.headRefName | startswith("renovate/"))
+                    and (any(.labels[]; .name == "needs-review") | not)
+                    and now - (.createdAt | fromdate) > 2 * 86400)
+                  | "#\(.number) \(.title)"')
+          url="https://hc-ping.com/$PING_KEY/$CHECK"
+          if [[ -n $stuck ]]; then
+            echo "::warning::Should have merged by now: $stuck"
+            url+=/fail
+          fi
+          curl -fsS -m 10 --retry 5 -o /dev/null --data-raw "${stuck:-ok}" "$url" ||
+            echo "::warning::Healthchecks.io ping for $CHECK failed (is HEALTHCHECKS_PING_KEY set?)"

@@ -69,23 +69,42 @@
       "automerge": true
     },
     {
+      "description": "CI's own tools get a separate PR. A new linter version can find something new and fail CI, and that must not hold back the apps' patches.",
+      "matchFileNames": ["scripts/**"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "groupName": "CI tools"
+    },
+    {
       "description": "Major bumps always get a PR for a human to review (run compose-diff first for Immich/authentik).",
       "matchUpdateTypes": ["major"],
       "automerge": false,
       "labels": ["dependencies", "major", "needs-review"]
     },
     {
-      "description": "Not tracked by the compose manager. Immich server/ML and agentgateway: tracked by the github-releases custom managers above. Supporting images of Immich (Postgres, Valkey) and authentik (Postgres) follow ONLY the app's official release compose: they change when that compose changes them, carried over with compose-diff on the app's (manual) minor bump. Patch releases have never touched them.",
+      "description": "Before 1.0, a minor may break things: review it like a major.",
+      "matchCurrentVersion": "/^v?0\\./",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "pre-1.0 minor updates",
+      "automerge": false,
+      "labels": ["dependencies", "needs-review"]
+    },
+    {
+      "description": "Not tracked by the compose manager. Immich server/ML and agentgateway: tracked by the github-releases custom managers above. Immich's Postgres and Valkey follow ONLY Immich's official release compose, which pins them: they change when that compose changes them, carried over with compose-diff on Immich's (manual) minor bump. Patch releases have never touched them.",
       "matchManagers": ["docker-compose"],
       "matchPackageNames": [
         "ghcr.io/immich-app/immich-server",
         "ghcr.io/immich-app/immich-machine-learning",
         "ghcr.io/immich-app/postgres",
         "cr.agentgateway.dev/agentgateway",
-        "docker.io/valkey/valkey",
-        "docker.io/library/postgres",
-        "postgres"
+        "docker.io/valkey/valkey"
       ],
+      "enabled": false
+    },
+    {
+      "description": "authentik's compose asks for the floating tag postgres:16-alpine, so upstream never announces a Postgres patch: take new digests of that tag here. The tag itself (17, 18, ...) only changes with authentik's compose, through compose-diff.",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["docker.io/library/postgres", "postgres"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "enabled": false
     },
     {

@@ -42,7 +42,9 @@ Secrets are not in this repo: every app reads them from `env_file`s under
 - **Patch, minor and digest** bumps of everything share **one PR**, which
   automerges once CI is green; the NAS applies them that night, app by app (each
   one still rolls back on its own). An update that is still too young is left
-  out of the PR; it doesn't hold the others up.
+  out of the PR; it doesn't hold the others up. The tools CI itself uses
+  (`scripts/`) get their own PR, so a new linter version that fails CI can't
+  hold back the apps' patches.
 - **Review first** (PR labelled `needs-review`): every major, even a security fix
   (labelled `security`); **minors** of
   authentik (calendar-versioned, `2026.8` → `2026.10` carries migrations),
@@ -50,6 +52,7 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   v3.4.2), and `itzg/minecraft-server` (a new month reads as a minor). For
   Immich/authentik, run the `compose-diff` skill against the PR's target tag
   and fold any upstream compose changes into the same PR.
+- **Minors of anything before 1.0** wait for review as well: they may break things.
 - **Every agentgateway bump waits too, even a patch** (`needs-harness`). It's
   the MCP connector's auth gateway: the `icloud-mcp-maintenance` skill runs its
   gateway harness against the new tag before merging.
@@ -61,9 +64,11 @@ Secrets are not in this repo: every app reads them from `env_file`s under
     (regex managers in `renovate.json`). These are tag-only, without a digest,
     because a GitHub release has no image digest;
   - **Supporting images follow the app's release compose, never Renovate:**
-    Immich's Postgres and Valkey and authentik's Postgres change only when that
-    app's official compose changes them (on its manual minor bump, via
-    compose-diff). They stay pinned at the digest deployed today.
+    Immich's Postgres and Valkey and the major version of authentik's Postgres
+    change only when that app's official compose changes them (on its manual
+    minor bump, via compose-diff). One exception: authentik's compose asks for
+    the floating tag `postgres:16-alpine`, so it never announces a Postgres
+    patch. Renovate updates the digest of that tag.
 - Jellyfin's date-stamped unstable tags and Tailscale's odd (unstable) minors
   are ignored.
 - **An action's existing tag moving to another commit** waits for review. That is
@@ -74,6 +79,14 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   updated (zizmor; Dependabot doesn't alert on SHA-pinned actions). To skip the
   7-day wait, tick the update in the Dependency Dashboard and run
   `gh workflow run renovate.yaml`.
+
+**Is Renovate still running?** After each successful run the workflow pings the
+[Healthchecks.io](https://healthchecks.io) check `truenas-apps-renovate` (period 1 day,
+grace 1 day, because GitHub starts daily runs up to 22 h late), with the ping key in the
+Actions secret `HEALTHCHECKS_PING_KEY`. The check goes down after two days of silence, or
+at once if a PR that should merge itself has been open for more than two days. If no runs
+are failing, look at the repo's **Actions tab**: GitHub can block a repo's workflows without
+telling anyone, and only that page shows it.
 
 **Urgent CVE?** Bump the tag in a PR, merge once CI passes, then deploy it now
 (below) instead of waiting for the night.
