@@ -43,7 +43,8 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   automerges once CI is green; the NAS applies them that night, app by app (each
   one still rolls back on its own). An update that is still too young is left
   out of the PR; it doesn't hold the others up.
-- **Review first** (PR labelled `needs-review`): every major; **minors** of
+- **Review first** (PR labelled `needs-review`): every major, even a security fix
+  (labelled `security`); **minors** of
   authentik (calendar-versioned, `2026.8` → `2026.10` carries migrations),
   Immich (minors have needed compose/env changes; patches haven't, v2.0.1 through
   v3.4.2), and `itzg/minecraft-server` (a new month reads as a minor). For
@@ -69,6 +70,10 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   how tag hijacks look, and the 7-day wait can't catch it (the tag is dated by
   its original release). CI fails on it too: zizmor compares each pin with its
   version comment. Find out why it moved before merging.
+- **An action with a published vulnerability** fails CI on every PR until it's
+  updated (zizmor; Dependabot doesn't alert on SHA-pinned actions). To skip the
+  7-day wait, tick the update in the Dependency Dashboard and run
+  `gh workflow run renovate.yaml`.
 
 **Urgent CVE?** Bump the tag in a PR, merge once CI passes, then deploy it now
 (below) instead of waiting for the night.

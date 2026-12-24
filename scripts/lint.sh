@@ -29,8 +29,9 @@ step "actionlint"
 run_in "$ACTIONLINT_IMAGE" -color=false
 
 # CI passes a read-only GH_TOKEN, which turns on zizmor's online checks: above all, that
-# each pinned SHA really belongs to the action's repo and not to a fork of it. Local runs
-# stay offline, so your own GitHub token isn't handed to a tool.
+# each pinned SHA really belongs to the action's repo and not to a fork of it, and that no
+# action has a published vulnerability (Dependabot doesn't alert on SHA-pinned actions).
+# Local runs stay offline, so your own GitHub token isn't handed to a tool.
 step "zizmor (workflow security)"
 zizmor_args="--offline"
 if [[ -n ${GITHUB_ACTIONS:-} ]]; then zizmor_args="--format=github"; fi
