@@ -33,13 +33,24 @@ Then on the router, as root, in the home directory of the user you copied it to:
 ```sh
 cp -p /usr/local/bin/autoupdate /usr/local/bin/autoupdate.bak
 install -o root -g wheel -m 755 autoupdate.new /usr/local/bin/autoupdate && rm autoupdate.new
-install -m 600 /dev/stdin /usr/local/etc/autoupdate-healthchecks-key   # first time only
-/usr/local/bin/autoupdate check && /usr/local/bin/autoupdate status
 ```
 
-The third command waits for the Healthchecks.io ping key: paste it, then press Enter and
-Ctrl-D. The last line should print the current status, and the check on Healthchecks.io
-should turn green. To go back, copy `autoupdate.bak` over `autoupdate`.
+The first time, store the Healthchecks.io ping key: run this, paste the key, then press
+Enter and Ctrl-D.
+
+```sh
+(umask 077; cat > /usr/local/etc/autoupdate-healthchecks-key)
+```
+
+Then test it:
+
+```sh
+/usr/local/bin/autoupdate check
+/usr/local/bin/autoupdate status
+```
+
+The second command prints the current status, and the check on Healthchecks.io should turn
+green. To go back, copy `autoupdate.bak` over `autoupdate`.
 
 ## The rest of the setup, for a rebuild
 
