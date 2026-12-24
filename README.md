@@ -6,10 +6,10 @@ ordinary TrueNAS custom apps (visible and manageable in the Apps UI); this repo
 is just where their YAML lives.
 
 ```
-Renovate (GitHub Actions, hourly + on every push to main)
+Renovate (GitHub Actions, daily + on every push to main)
   → PR bumping a tag/digest in apps/<app>/compose.yaml
   → CI: lint + every image exists for linux/amd64
-  → patch/minor/digest: automerge once ≥3 days old · major: waits for review
+  → patch/minor/digest: one PR, automerges once ≥1 day old · major: waits for review
 main
   → NAS, 02:30 America/Chicago (TrueNAS cron job, root):
     host/deploy.py --run
@@ -33,10 +33,16 @@ Secrets are not in this repo: every app reads them from `env_file`s under
 
 ## Update policy
 
-- **3-day cooldown** (`minimumReleaseAge`) on everything except `icloud-mcp`
-  (Matt's own image; its dependencies already had their cooldown).
-- **Patch, minor and digest** bumps automerge once CI is green; the NAS applies
-  them that night.
+- **1-day cooldown** (`minimumReleaseAge`): some of these apps are on the public
+  internet, so patches matter more than extra caution. Two exceptions:
+  - `icloud-mcp` has none (Matt's own image; its dependencies already had theirs);
+  - **GitHub Actions and Renovate itself wait 7 days.** They run with this repo's
+    secrets and nobody reviews their bumps, so the wait gives others time to spot
+    a malicious release.
+- **Patch, minor and digest** bumps of everything share **one PR**, which
+  automerges once CI is green; the NAS applies them that night, app by app (each
+  one still rolls back on its own). An update that is still too young is left
+  out of the PR; it doesn't hold the others up.
 - **Review first** (PR labelled `needs-review`): every major; **minors** of
   authentik (calendar-versioned, `2026.8` → `2026.10` carries migrations),
   Immich (minors have needed compose/env changes; patches haven't, v2.0.1 through
@@ -59,8 +65,10 @@ Secrets are not in this repo: every app reads them from `env_file`s under
     compose-diff). They stay pinned at the digest deployed today.
 - Jellyfin's date-stamped unstable tags and Tailscale's odd (unstable) minors
   are ignored.
-- GitHub Actions bumps come grouped, never automerge (`needs-allowlist`):
-  allowlist the new SHAs first (see GitHub setup).
+- **An action's existing tag moving to another commit** waits for review. That is
+  how tag hijacks look, and the 7-day wait can't catch it (the tag is dated by
+  its original release). CI fails on it too: zizmor compares each pin with its
+  version comment. Find out why it moved before merging.
 
 **Urgent CVE?** Bump the tag in a PR, merge once CI passes, then deploy it now
 (below) instead of waiting for the night.
@@ -142,8 +150,10 @@ So **who can change `main` is the security boundary**, same as vps-relay:
    `scripts/check-images.sh` check (the same as the pre-push hook) may block a
    merge. **Ruleset
    `tags`:** all tags, creation/update/deletion blocked.
-4. **Actions:** selected actions only, pinned to full SHAs. Allowlist exactly:
-   `grep -rhoE 'uses: [^ ]+@[0-9a-f]{40}' .github/workflows | cut -d' ' -f2 | sort -u`.
+4. **Actions:** selected actions only, with SHA pinning required (the workflows pin
+   exact commits, so the list only needs names). Allowlist exactly:
+   `grep -rhoE 'uses: [^ ]+@' .github/workflows | cut -d' ' -f2 | sort -u | sed 's/$/*/'`.
+   A PR that adds a new action ends in `startup_failure` until it's on the list.
    Workflow permissions: read; don't let Actions create or approve PRs. Fork PRs
    need approval.
 

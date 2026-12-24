@@ -10,7 +10,7 @@ SHELLCHECK_IMAGE="koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f6670
 # renovate: datasource=docker depName=rhysd/actionlint
 ACTIONLINT_IMAGE="rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
 # zizmor's own image is on ghcr.io, which gives Renovate no release dates, so the
-# 3-day cooldown can't apply to it. Install the pinned PyPI releases instead.
+# cooldown can't apply to it. Install the pinned PyPI releases instead.
 # renovate: datasource=docker depName=python
 PYTHON_IMAGE="python:3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
 # renovate: datasource=pypi depName=zizmor
@@ -28,11 +28,14 @@ git ls-files -z '*.sh' '.githooks/*' | xargs -0 docker run --rm -v "$PWD:/repo:r
 step "actionlint"
 run_in "$ACTIONLINT_IMAGE" -color=false
 
+# CI passes a read-only GH_TOKEN, which turns on zizmor's online checks: above all, that
+# each pinned SHA really belongs to the action's repo and not to a fork of it. Local runs
+# stay offline, so your own GitHub token isn't handed to a tool.
 step "zizmor (workflow security)"
-format=plain
-if [[ -n ${GITHUB_ACTIONS:-} ]]; then format=github; fi
-run_in "${pip_env[@]}" "$PYTHON_IMAGE" \
-    sh -c "pip install -q --no-cache-dir zizmor==$ZIZMOR_VERSION && zizmor --offline --format=$format .github/workflows"
+zizmor_args="--offline"
+if [[ -n ${GITHUB_ACTIONS:-} ]]; then zizmor_args="--format=github"; fi
+run_in ${GITHUB_ACTIONS:+-e GH_TOKEN} "${pip_env[@]}" "$PYTHON_IMAGE" \
+    sh -c "pip install -q --no-cache-dir zizmor==$ZIZMOR_VERSION && zizmor $zizmor_args .github/workflows"
 
 step "ruff (host/deploy.py must run on the NAS's Python 3.11)"
 run_in "${pip_env[@]}" -e RUFF_CACHE_DIR=/tmp/ruff "$PYTHON_IMAGE" \

@@ -1,0 +1,6 @@
+# known-vulnerable-actions is off because it would fail every PR in this repo the moment an
+# advisory is published against any action, holding up unrelated updates. Dependabot alerts
+# use the same advisories, and Renovate opens a `security` PR for them.
+rules:
+  known-vulnerable-actions:
+    disable: true
