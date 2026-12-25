@@ -5,6 +5,7 @@
     deploy.py --dry-run [APP]  show what a run would change; changes nothing (any user)
     deploy.py --app APP        reconcile one app now, e.g. after merging a major (root)
     deploy.py --status         last run's result and per-app state (any user)
+    deploy.py --probe          test every app through Traefik (TrueNAS cron, every 10 min, root)
     deploy.py --test-email     send a test email (root)
 
 Run it with the system Python (it needs the middleware's PyYAML):
@@ -13,11 +14,16 @@ Run it with the system Python (it needs the middleware's PyYAML):
 An app whose live config differs from git is updated with `app.update` (the same
 call as editing the YAML in the TrueNAS UI), then must come back healthy: app
 RUNNING and every service's container `running` (healthy, if it has a
-healthcheck) on the image git asks for, still so after a settle period. If not,
-the previous config is re-applied and that exact git config is not retried by
-the nightly run until it changes in git (`--app` retries it on demand).
+healthcheck) on the image git asks for, still so after a settle period, and it
+must answer a real request through Traefik (PROBES). If not, the previous config
+is re-applied and that exact git config is not retried by the nightly run until
+it changes in git (`--app` retries it on demand).
 Git is the source of truth: a change made in the UI is reverted and reported.
 Email goes out only when something happened.
+
+Healthchecks.io hears how every nightly run and every probe went, and alerts when
+they fail or go quiet, so a run that never starts or dies halfway is noticed too.
+Its ping key is in HC_KEY_FILE; without that file nothing is sent.
 """
 
 from __future__ import annotations
@@ -26,11 +32,16 @@ import argparse
 import datetime as dt
 import fcntl
 import hashlib
+import http.client
 import json
 import os
+import socket
+import ssl
 import subprocess
 import sys
 import time
+import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
@@ -55,6 +66,18 @@ HEALTH_TIMEOUT = 600  # seconds for an app to become healthy (Immich ML is slow)
 SETTLE = 30  # seconds it must then stay healthy
 POLL = 10
 JOB_TIMEOUT = 1800  # app.update includes image pulls
+GIT_TIMEOUT = 300
+LOCK_WAIT = 30  # a probe holds the lock for an instant; another deploy holds it for minutes
+
+# Healthchecks.io: the project's ping key (root-only file, not in this public repo) and
+# the slugs of the two checks.
+HC_KEY_FILE = STATE_DIR / "healthchecks-ping-key"
+HC_DEPLOY = "nas-apps-deploy"
+HC_PROBE = "nas-apps-probe"
+
+TRAEFIK_IP = "10.0.0.22"
+CERT_DAYS = 14  # Traefik renews 30 days ahead, so fewer left means renewals are failing
+PROBE_TIMEOUT = 180  # seconds for an updated app to answer through Traefik
 
 ENV_LOCK_FD = "TRUENAS_APPS_LOCK_FD"
 ENV_GIT_WARNING = "TRUENAS_APPS_GIT_WARNING"
@@ -87,6 +110,33 @@ out = Tee()
 
 def log(msg: str) -> None:
     out(f"==> [{dt.datetime.now():%F %T}] {msg}")
+
+
+# ---------------------------------------------------------------- Healthchecks.io
+
+
+def ping(slug: str, action: str = "", body: str = "") -> None:
+    """Report to a check: action "" = success, "start", "fail", or "log" (no state change).
+
+    Never raises. A ping that can't be sent needs no handling here: Healthchecks.io
+    alerts when a check goes quiet. `body` leaves the NAS, so no container logs in it."""
+    try:
+        key = HC_KEY_FILE.read_text().strip()
+    except OSError:
+        log(f"Healthchecks.io: no ping sent, can't read {HC_KEY_FILE}")
+        return
+    url = f"https://hc-ping.com/{key}/{slug}" + (f"/{action}" if action else "")
+    error = ""
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5)
+        try:
+            with urllib.request.urlopen(url, data=body.encode()[:10_000], timeout=10):
+                return
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            # Only the type and HTTP status: the message could contain the URL, and so the key.
+            error = f"{type(e).__name__} {getattr(e, 'code', '')}".strip()
+    log(f"WARNING: could not ping Healthchecks.io check {slug} ({error})")
 
 
 # ---------------------------------------------------------------- middleware
@@ -152,6 +202,7 @@ def load_state() -> dict:
         state = {}
     state.setdefault("deployed", {})
     state.setdefault("failed", {})
+    state.setdefault("standing", [])
     return state
 
 
@@ -270,34 +321,181 @@ def wait_healthy(app: str, cfg: dict) -> tuple[bool, list[str]]:
     while time.monotonic() < deadline:
         try:
             ok, problems = health(app, cfg)
-        except MidError as e:
-            ok, problems = False, [str(e)]
-        if ok:
-            time.sleep(SETTLE)
-            ok, problems = health(app, cfg)
             if ok:
-                return True, []
+                time.sleep(SETTLE)
+                ok, problems = health(app, cfg)
+                if ok:
+                    return True, []
+        except MidError as e:
+            problems = [str(e)]
         time.sleep(POLL)
     return False, problems
+
+
+def standing_problems(app: str, cfg: dict) -> list[str]:
+    """What is wrong with an app that already matches git. Asked twice, so a container
+    caught in the middle of a restart doesn't count."""
+    ok, problems = health(app, cfg)
+    if not ok:
+        time.sleep(SETTLE)
+        ok, problems = health(app, cfg)
+    return [] if ok else problems
 
 
 def container_logs(app: str) -> str:
     """Tail of every non-running container's log (needs root for docker)."""
     if os.geteuid() != 0:
         return ""
-    try:
-        details = midclt("app.get_instance", app)["active_workloads"]["container_details"]
-    except (MidError, KeyError, TypeError):
-        return ""
     chunks = []
-    for c in details:
-        if c.get("state") == "running":
-            continue
-        p = subprocess.run(
-            ["docker", "logs", "--tail", "30", c["id"]], capture_output=True, text=True, timeout=30
-        )
-        chunks.append(f"--- {c.get('service_name')} ({c.get('state')})\n{(p.stdout + p.stderr).strip()}")
+    try:
+        for c in midclt("app.get_instance", app)["active_workloads"]["container_details"]:
+            if c.get("state") == "running":
+                continue
+            p = subprocess.run(
+                ["docker", "logs", "--tail", "30", c["id"]], capture_output=True, text=True, timeout=30
+            )
+            chunks.append(f"--- {c.get('service_name')} ({c.get('state')})\n{(p.stdout + p.stderr).strip()}")
+    except Exception as e:  # noqa: BLE001 -- runs just before a rollback, which must still happen
+        chunks.append(f"(could not read the container logs: {type(e).__name__})")
     return "\n".join(chunks)
+
+
+# ---------------------------------------------------------------- probes
+#
+# "Container running" doesn't prove that an app can be reached: a Traefik update can
+# break routing while every container stays up. A probe is one real request per app; it
+# returns None when all is well, else what's wrong.
+
+
+def https_get(host: str, path: str, addr: str, port: int = 443, preamble: bytes = b"") -> tuple[int, float]:
+    """GET https://host/path from the server at addr. Returns the HTTP status and how many
+    days the certificate has left. An invalid certificate raises."""
+    tls = ssl.create_default_context()
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    with socket.create_connection((addr, port), timeout=10) as raw:
+        raw.sendall(preamble)
+        with tls.wrap_socket(raw, server_hostname=host) as s:
+            expires = ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
+            s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+            with s.makefile("rb") as f:
+                status = int(f.readline(200).split()[1])
+    return status, (expires - time.time()) / 86400
+
+
+def probe_url(host: str, path: str, want: int, addr: str = TRAEFIK_IP, **kw) -> str | None:
+    try:
+        status, days = https_get(host, path, addr, **kw)
+    except (OSError, ValueError, IndexError) as e:
+        return f"{host}: {type(e).__name__}: {e}"
+    if status != want:
+        return f"{host}{path}: HTTP {status}, want {want}"
+    if days < CERT_DAYS:
+        return f"{host}: certificate expires in {days:.0f} days and wasn't renewed"
+    return None
+
+
+def probe_minecraft() -> str | None:
+    """Ask for the server-list status. Connecting isn't enough: Traefik accepts the
+    connection even when nothing is behind it."""
+    host = b"mc.mehrtens.com"
+    hello = b"\x00\x00" + bytes([len(host)]) + host + (25565).to_bytes(2, "big") + b"\x01"
+    try:
+        with socket.create_connection((TRAEFIK_IP, 25565), timeout=10) as s:
+            s.sendall(bytes([len(hello)]) + hello + b"\x01\x00")
+            answer = s.recv(16)
+    except OSError as e:
+        return f"minecraft: {type(e).__name__}: {e}"
+    return None if len(answer) > 2 else "minecraft: no answer to a status request"
+
+
+# What looking up or running something in a container can raise.
+DOCKER_ERRORS = (MidError, OSError, subprocess.SubprocessError, ValueError, LookupError, StopIteration)
+
+
+def why(e: BaseException) -> str:
+    said = (getattr(e, "stderr", None) or "").strip().splitlines()
+    return said[-1] if said else f"{type(e).__name__}: {e}"
+
+
+def container_id(app: str, service: str) -> str:
+    details = midclt("app.get_instance", app)["active_workloads"]["container_details"]
+    return next(c["id"] for c in details if c.get("service_name") == service)
+
+
+def docker(*args: str) -> str:
+    p = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=30, check=True)
+    return p.stdout
+
+
+def probe_tailscale(app: str, service: str) -> str | None:
+    try:
+        cid = container_id(app, service)
+        status = json.loads(docker("exec", cid, "tailscale", "status", "--json", "--peers=false"))
+        online = status["Self"]["Online"]
+    except DOCKER_ERRORS as e:
+        return f"{service}: {why(e)}"
+    return None if online else f"{service}: not connected to the tailnet"
+
+
+def probe_mcp() -> str | None:
+    """The public-mcp entrypoint takes the client's address from a PROXY header, which it
+    only believes from inside Traefik's own network namespace. So ask from in there."""
+    try:
+        pid = int(docker("inspect", "-f", "{{.State.Pid}}", container_id("traefik", "traefik")))
+        p = subprocess.run(
+            ["nsenter", f"--net=/proc/{pid}/ns/net", sys.executable, "-I", __file__, "--probe-mcp-inside"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except DOCKER_ERRORS as e:
+        return f"mcp: {why(e)}"
+    return None if p.returncode == 0 else (p.stdout.strip() or f"mcp: exit {p.returncode}")
+
+
+def probe_mcp_inside() -> str | None:
+    """Metadata the gateway fetches from authentik: a 200 proves Traefik, gateway and authentik."""
+    return probe_url(
+        "mcp.mehrtens.com",
+        "/.well-known/oauth-authorization-server/mcp",
+        200,
+        addr="127.0.0.1",
+        port=8445,
+        preamble=b"PROXY TCP4 160.79.104.10 127.0.0.1 40000 8445\r\n",  # an Anthropic address
+    )
+
+
+PROBES = {
+    "authentik": lambda: probe_url("auth.mehrtens.com", "/-/health/ready/", 200),
+    "icloud-mcp": probe_mcp,
+    "immich": lambda: probe_url("photos.mehrtens.com", "/api/server/ping", 200),
+    "jellyfin": lambda: probe_url("watch.mehrtens.com", "/health", 200),
+    "minecraft": probe_minecraft,
+    "tailscale-nas": lambda: probe_tailscale("tailscale-nas", "tailscale-nas"),
+    "tailscale-traefik": lambda: probe_tailscale("traefik", "tailscale-traefik"),
+    "whoami": lambda: probe_url("whoami.mehrtens.com", "/", 302),  # authentik's login page
+}
+# Every request goes through these, so an update to one has to keep all probes working.
+SHARED = {"docker-proxy", "traefik"}
+
+
+def probes_for(app: str) -> set[str]:
+    return set(PROBES) if app in SHARED else {app} & set(PROBES)
+
+
+def run_probes(names: Iterable[str]) -> dict[str, str]:
+    """The probes that fail, and why."""
+    return {n: problem for n in sorted(names) if (problem := PROBES[n]())}
+
+
+def wait_probes(names: Iterable[str], timeout: int) -> dict[str, str]:
+    """Retry failing probes until they pass or time is up; returns those that still fail."""
+    deadline = time.monotonic() + timeout
+    failing = run_probes(names)
+    while failing and time.monotonic() < deadline:
+        time.sleep(POLL)
+        failing = run_probes(failing)
+    return failing
 
 
 # ---------------------------------------------------------------- reconcile
@@ -313,11 +511,20 @@ class Report:
         self.deployed: list[str] = []
         self.failed: list[str] = []
         self.warnings: list[str] = []
+        self.notes: list[str] = []  # worth a line in the email, but nothing is wrong
         self.details: list[str] = []
+        # Down or held back, night after night: Healthchecks.io is told every time (it
+        # alerts once), the email only mentions what wasn't already so last night.
+        self.standing: list[str] = []
+        self.standing_new: list[str] = []
 
     @property
     def eventful(self) -> bool:
-        return bool(self.deployed or self.failed or self.warnings)
+        return bool(self.deployed or self.failed or self.warnings or self.notes or self.standing_new)
+
+    @property
+    def problems(self) -> list[str]:
+        return [f"{app}: update failed" for app in self.failed] + self.warnings + self.standing
 
 
 def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Report, kind: str):
@@ -341,6 +548,10 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
             )
             return
 
+    # Only probes that work now can show that the update broke something.
+    names = probes_for(app)
+    names -= set(run_probes(names))
+
     saved = backup(app, live)
     log(f"{app}: previous config saved to {saved}")
 
@@ -353,6 +564,8 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
         ok, problems = wait_healthy(app, desired)
         if not ok:
             error = "not healthy after update: " + "; ".join(problems)
+        elif broken := wait_probes(names, PROBE_TIMEOUT):
+            error = "running, but doesn't answer after update: " + "; ".join(broken.values())
 
     if error is None:
         log(f"{app}: healthy")
@@ -371,7 +584,7 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
         try:
             remove_images(set(images(live).values()) - set(images(desired).values()))
         except Exception as e:  # noqa: BLE001
-            rep.warnings.append(f"{app}: updated, but removing its old images failed: {e}")
+            rep.notes.append(f"{app}: updated, but removing its old images failed: {e}")
             log(f"{app}: WARNING: removing old images failed: {e}")
         return
 
@@ -389,6 +602,8 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
         ok, problems = wait_healthy(app, live)
         if not ok:
             rollback = "ROLLBACK UNHEALTHY: " + "; ".join(problems)
+        elif broken := wait_probes(names, PROBE_TIMEOUT):
+            rollback = "rolled back, but it STILL doesn't answer: " + "; ".join(broken.values())
     except MidError as e:
         rollback = f"ROLLBACK FAILED: {e}"
     log(f"{app}: {rollback}")
@@ -443,7 +658,10 @@ def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Rep
             live = live_config(app)
             h = config_hash(desired)
             if desired == live:
-                log(f"{app}: in sync")
+                down = standing_problems(app, desired)
+                log(f"{app}: in sync" + (f", but DOWN: {'; '.join(down)}" if down else ""))
+                if down:
+                    rep.standing.append(f"{app}: down, though nothing changed ({'; '.join(down)})")
                 if not dry:
                     state["deployed"][app] = h
                     state["failed"].pop(app, None)
@@ -452,6 +670,7 @@ def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Rep
             failed = state["failed"].get(app)
             if failed and failed.get("hash") == h and not manual:
                 log(f"{app}: skipped -- this config failed on {failed.get('when')} ({failed.get('reason')})")
+                rep.standing.append(f"{app}: held back on its old version since {failed.get('when')}")
                 continue
             if dry:
                 what = "would revert UI drift" if kind == "drift" else "would update"
@@ -473,6 +692,11 @@ def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Rep
             if not dry:
                 save_state(state)
 
+    if nightly:
+        rep.standing_new = [s for s in rep.standing if s not in state["standing"]]
+        state["standing"] = rep.standing
+        save_state(state)
+
 
 # ---------------------------------------------------------------- email
 
@@ -486,9 +710,10 @@ def send_mail(subject: str, text: str) -> bool:
     return True
 
 
-def mail_report(rep: Report, manual: bool) -> None:
+def mail_report(rep: Report, manual: bool) -> bool:
+    """False if there was something to say and the email couldn't be sent."""
     if not rep.eventful:
-        return
+        return True
     if rep.failed:
         subject = "NAS apps: FAILED " + ", ".join(rep.failed)
     elif rep.deployed:
@@ -497,9 +722,10 @@ def mail_report(rep: Report, manual: bool) -> None:
         subject = "NAS apps: needs attention"
     if manual:
         subject += " (manual run)"
-    body = "\n\n".join(rep.details + [f"WARNING: {w}" for w in rep.warnings])
+    warnings = rep.warnings + rep.standing_new
+    body = "\n\n".join(rep.details + [f"WARNING: {w}" for w in warnings] + rep.notes)
     body += f"\n\nLog: {LOG}\nRepo: {REPO} @ {git_head()}\n"
-    send_mail(subject, body)
+    return send_mail(subject, body)
 
 
 def git_head() -> str:
@@ -525,11 +751,30 @@ def take_lock() -> int:
         return int(os.environ[ENV_LOCK_FD])
     STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
     fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > deadline:
+                sys.exit("another deploy is running")
+            time.sleep(1)
+        else:
+            return fd
+
+
+def deploy_running() -> bool:
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fd = os.open(LOCK, os.O_RDWR)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
     except BlockingIOError:
-        sys.exit("another deploy is running")
-    return fd
+        return True
+    finally:
+        os.close(fd)  # also drops the lock
+    return False
 
 
 def run_nightly() -> None:
@@ -539,10 +784,16 @@ def run_nightly() -> None:
         LOG.replace(LOG.with_suffix(".log.prev"))
     out.open_log()
     log(f"nightly run, repo {REPO}")
-    p = subprocess.run(["git", "-C", str(REPO), "pull", "--ff-only", "-q"], capture_output=True, text=True)
+    ping(HC_DEPLOY, "start")
+    pull = ["git", "-C", str(REPO), "pull", "--ff-only", "-q"]
+    try:
+        p = subprocess.run(pull, capture_output=True, text=True, timeout=GIT_TIMEOUT)
+        error = (p.stderr or p.stdout).strip() or f"exit {p.returncode}" if p.returncode else ""
+    except subprocess.TimeoutExpired:
+        error = f"timed out after {GIT_TIMEOUT}s"
     env = dict(os.environ)
-    if p.returncode != 0:
-        warning = "git pull failed, used the current checkout: " + (p.stderr or p.stdout).strip()
+    if error:
+        warning = f"git pull failed, used the current checkout: {error}"
         log(f"WARNING: {warning}")
         env[ENV_GIT_WARNING] = warning
     # Re-exec so tonight's run uses the script we just pulled; the lock goes along.
@@ -565,10 +816,33 @@ def run_reconcile(only: str | None, manual: bool, nightly: bool) -> int:
     except Exception as e:  # noqa: BLE001 -- anything unexpected must still reach the email
         rep.warnings.append(f"run aborted: {type(e).__name__}: {e}")
         log(f"ABORTED: {type(e).__name__}: {e}")
-    result = "failed" if rep.failed or any(w.startswith("run aborted") for w in rep.warnings) else "ok"
-    out(f"==> RESULT: {result} (updated: {', '.join(rep.deployed) or 'none'})")
-    mail_report(rep, manual)
-    return 1 if result == "failed" else 0
+    problems = rep.problems
+    if not mail_report(rep, manual):
+        problems.append("the email about this run could not be sent")
+    for problem in problems:
+        log(f"PROBLEM: {problem}")
+    updated = f"updated: {', '.join(rep.deployed) or 'none'}"
+    out(f"==> RESULT: {'failed' if problems else 'ok'} ({updated})")
+    if nightly:
+        ping(HC_DEPLOY, "fail" if problems else "", "\n".join([*problems, updated]))
+    return 1 if problems else 0
+
+
+def run_probe() -> int:
+    """Test every app and tell Healthchecks.io. A failure is only logged there: the check
+    alerts once no probe has succeeded for its grace time, so a blip or restart doesn't."""
+    need_root()
+    if deploy_running():
+        ping(HC_PROBE, body="a deploy is running, so nothing was tested")
+        return 0
+    failing = wait_probes(PROBES, 60)
+    if failing and not deploy_running():
+        body = "\n".join(failing.values())
+        print(body)
+        ping(HC_PROBE, "log", body)
+        return 1
+    ping(HC_PROBE, body=f"{len(PROBES)} probes ok")
+    return 0
 
 
 def status() -> int:
@@ -595,7 +869,9 @@ def main() -> int:
     g.add_argument("--app", metavar="APP", help="reconcile one app now (retries a held-back config)")
     g.add_argument("--status", action="store_true", help="last run's result")
     g.add_argument("--test-email", action="store_true", help="send a test email")
+    g.add_argument("--probe", action="store_true", help="test every app through Traefik")
     g.add_argument("--reconcile-nightly", action="store_true", help=argparse.SUPPRESS)
+    g.add_argument("--probe-mcp-inside", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
 
     if a.run:
@@ -612,6 +888,12 @@ def main() -> int:
         return 0
     if a.status:
         return status()
+    if a.probe:
+        return run_probe()
+    if a.probe_mcp_inside:
+        problem = probe_mcp_inside()
+        print(problem or "ok")
+        return 1 if problem else 0
     if a.test_email:
         need_root()
         if not send_mail("NAS apps: test email", f"deploy.py at {REPO} ({git_head()}) can send email.\n"):

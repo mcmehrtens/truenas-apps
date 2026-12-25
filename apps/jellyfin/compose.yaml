@@ -25,6 +25,5 @@ services:
       - /mnt/tank/apps/jellyfin/cache:/cache:rw
       - /mnt/tank/media/movies:/media/movies:ro
       - /mnt/tank/media/shows:/media/shows:ro
-      # Trial: play disc ISOs directly. iso-test holds symlinks into /media/backup.
+      # Films in movies/ are links to their disc's ISO, ../../backup/<name>.iso.
       - /mnt/tank/media/backup:/media/backup:ro
-      - /mnt/tank/media/iso-test:/media/iso-test:ro

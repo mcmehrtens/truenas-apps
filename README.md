@@ -15,8 +15,10 @@ main
     host/deploy.py --run
       git pull → for each app whose live config ≠ git:
         app.update (same as editing the YAML in the UI) → wait healthy
-        → unhealthy? re-apply the previous config, hold that config back
-      → email (only if something happened)
+        → test it through Traefik
+        → unhealthy or not answering? re-apply the previous config, hold that config back
+      → email (only if something happened) · ping Healthchecks.io (always)
+  → every 10 min: host/deploy.py --probe → test every app, ping Healthchecks.io
 ```
 
 Secrets are not in this repo: every app reads them from `env_file`s under
@@ -42,7 +44,9 @@ Secrets are not in this repo: every app reads them from `env_file`s under
 - **Patch, minor and digest** bumps of everything share **one PR**, which
   automerges once CI is green; the NAS applies them that night, app by app (each
   one still rolls back on its own). An update that is still too young is left
-  out of the PR; it doesn't hold the others up.
+  out of the PR; it doesn't hold the others up. The tools CI itself uses
+  (`scripts/`) get their own PR, so a new linter version that fails CI can't
+  hold back the apps' patches.
 - **Review first** (PR labelled `needs-review`): every major, even a security fix
   (labelled `security`); **minors** of
   authentik (calendar-versioned, `2026.8` → `2026.10` carries migrations),
@@ -50,6 +54,7 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   v3.4.2), and `itzg/minecraft-server` (a new month reads as a minor). For
   Immich/authentik, run the `compose-diff` skill against the PR's target tag
   and fold any upstream compose changes into the same PR.
+- **Minors of anything before 1.0** wait for review as well: they may break things.
 - **Every agentgateway bump waits too, even a patch** (`needs-harness`). It's
   the MCP connector's auth gateway: the `icloud-mcp-maintenance` skill runs its
   gateway harness against the new tag before merging.
@@ -61,9 +66,11 @@ Secrets are not in this repo: every app reads them from `env_file`s under
     (regex managers in `renovate.json`). These are tag-only, without a digest,
     because a GitHub release has no image digest;
   - **Supporting images follow the app's release compose, never Renovate:**
-    Immich's Postgres and Valkey and authentik's Postgres change only when that
-    app's official compose changes them (on its manual minor bump, via
-    compose-diff). They stay pinned at the digest deployed today.
+    Immich's Postgres and Valkey and the major version of authentik's Postgres
+    change only when that app's official compose changes them (on its manual
+    minor bump, via compose-diff). One exception: authentik's compose asks for
+    the floating tag `postgres:16-alpine`, so it never announces a Postgres
+    patch. Renovate updates the digest of that tag.
 - Jellyfin's date-stamped unstable tags and Tailscale's odd (unstable) minors
   are ignored.
 - **An action's existing tag moving to another commit** waits for review. That is
@@ -75,8 +82,25 @@ Secrets are not in this repo: every app reads them from `env_file`s under
   7-day wait, tick the update in the Dependency Dashboard and run
   `gh workflow run renovate.yaml`.
 
+**Is Renovate still running?** After each successful run the workflow pings the
+[Healthchecks.io](https://healthchecks.io) check `truenas-apps-renovate` (period 1 day,
+grace 1 day, because GitHub starts daily runs up to 22 h late), with the ping key in the
+Actions secret `HEALTHCHECKS_PING_KEY`. The check goes down after two days of silence, or
+at once if a PR that should merge itself has been open for more than two days. If no runs
+are failing, look at the repo's **Actions tab**: GitHub can block a repo's workflows without
+telling anyone, and only that page shows it.
+
 **Urgent CVE?** Bump the tag in a PR, merge once CI passes, then deploy it now
 (below) instead of waiting for the night.
+
+**Known vulnerabilities:** `.github/workflows/cve-scan.yaml` scans every image on `main`
+daily with [Grype](https://github.com/anchore/grype) and keeps the list in one issue,
+*Container image CVEs*. It lists only CVEs that have a fix and are Critical, known to be
+exploited, or 10% or more likely to be attacked in the next 30 days (EPSS); everything
+else is noise (thousands of findings, nearly all in parts the apps never use). You get an
+email only when an exploited or likely-to-be-attacked one is new. It covers the relay too,
+which runs the same Traefik and Tailscale images. The workflow pings the Healthchecks.io
+check `truenas-apps-cve-scan` (period 1 day, grace 1 day).
 
 ## Running deploy.py
 
@@ -88,6 +112,7 @@ python3 -I $D --dry-run              # what would change (any user)
 python3 -I $D --dry-run immich       # just one app
 python3 -I $D --status               # last run's result, held-back configs
 sudo python3 -I $D --app immich      # deploy one app now (also retries a held-back config)
+sudo python3 -I $D --probe           # test every app through Traefik now
 sudo python3 -I $D --test-email
 ```
 
@@ -105,7 +130,10 @@ What a run does, per app (others first, then `docker-proxy`, `traefik`,
    `app.update <app> {custom_compose_config_string}`.
 3. Healthy means the app is `RUNNING`, every service's container is `running`
    (`healthy` if it has a healthcheck) on exactly the image git names, and it
-   is still that way 30 s later. The run waits up to 10 min.
+   is still that way 30 s later. The run waits up to 10 min. Then the app must
+   answer through Traefik (`PROBES` in `deploy.py`; for `traefik` and
+   `docker-proxy`, every app must). A probe that already failed before the
+   update doesn't count against it.
 4. Not healthy: re-apply the saved config. That git config is then **held
    back** (in `state.json`) until the app's file changes in git again, or you
    run `--app`. The email includes the container logs.
@@ -117,11 +145,39 @@ What a run does, per app (others first, then `docker-proxy`, `traefik`,
 - **Deadline:** the 02:30 run starts no app after 03:40, so it stays clear of the
   04:00 router and vps-relay updates and UniFi's 04:15 reboot. Anything left waits
   until the next night.
-- Apps installed in TrueNAS but not in `apps/` are left alone. A stopped app is
-  skipped and reported.
+- Apps installed in TrueNAS but not in `apps/` are left alone. A stopped or
+  crashed app is left alone and reported. To stop an app for good, remove its
+  directory from `apps/`, or the alert stays on and hides the next problem.
 - Email goes to matthew@mehrtens.com through TrueNAS's mail settings
   (`homelab@mehrtens.com`). There's no email on quiet nights.
 - Log: `/mnt/tank/apps/truenas-apps-state/deploy.log` (+ `.prev`).
+
+### Alerts
+
+Email needs the script to run and the mail login to work, so it can't report a run
+that never happened. [Healthchecks.io](https://healthchecks.io) does: it alerts when a
+check fails or goes quiet.
+
+| Check (slug) | Schedule | Grace | Succeeds when |
+| --- | --- | --- | --- |
+| `nas-apps-deploy` | cron `30 2 * * *`, America/Chicago | 2 hours | `git pull` worked, every app is up on the version in git, nothing is held back, and any email was sent |
+| `nas-apps-probe` | every 10 minutes | 20 minutes | every probe passes (or a deploy is running) |
+
+A failed deploy alerts at once. A failed probe is only logged on the check, which
+alerts when none has passed for 30 minutes, so a restart doesn't. The pings carry the
+list of problems, never container logs.
+
+Setup on the NAS, once:
+
+```sh
+# the ping key from the Healthchecks.io project's settings
+sudo install -m 600 /dev/stdin /mnt/tank/apps/truenas-apps-state/healthchecks-ping-key
+```
+
+Paste the key, then press Enter and Ctrl-D. In System → Advanced → Cron Jobs, add
+`python3 -I /mnt/tank/apps/truenas-apps/host/deploy.py --probe` as root, schedule
+`5-59/10 * * * *`, with standard output hidden. Give `root` an email address (Credentials →
+Users), because TrueNAS mails a cron job's errors to its user.
 
 ### Adding an app
 
