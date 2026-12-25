@@ -8,8 +8,14 @@ cd "$(git rev-parse --show-toplevel)"
 
 fail=0
 for f in apps/*/compose.yaml; do
+    # Captured first: in `done < <(...)` a failing docker compose would go unnoticed.
+    refs=$(docker compose -f "$f" config --images --no-env-resolution | sort -u)
+    if [[ -z $refs ]]; then
+        echo "NO IMAGE ($f)"
+        fail=1
+        continue
+    fi
     while read -r ref; do
-        [[ -n $ref ]] || continue
         if ! manifest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$ref" 2>&1); then
             echo "MISSING  $ref  ($f)"
             echo "$manifest" | sed 's/^/         /'
@@ -29,7 +35,7 @@ for f in apps/*/compose.yaml; do
             echo "NO AMD64 $ref  ($f)"
             fail=1
         fi
-    done < <(docker compose -f "$f" config --images --no-env-resolution | sort -u)
+    done <<<"$refs"
 done
 
 if [[ $fail -ne 0 ]]; then

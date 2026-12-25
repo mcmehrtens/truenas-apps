@@ -71,8 +71,7 @@ Secrets are not in this repo: every app reads them from `env_file`s under
     minor bump, via compose-diff). One exception: authentik's compose asks for
     the floating tag `postgres:16-alpine`, so it never announces a Postgres
     patch. Renovate updates the digest of that tag.
-- Jellyfin's date-stamped unstable tags and Tailscale's odd (unstable) minors
-  are ignored.
+- Jellyfin's date-stamped unstable tags are ignored.
 - **An action's existing tag moving to another commit** waits for review. That is
   how tag hijacks look, and the 7-day wait can't catch it (the tag is dated by
   its original release). CI fails on it too: zizmor compares each pin with its
@@ -98,9 +97,10 @@ daily with [Grype](https://github.com/anchore/grype) and keeps the list in one i
 *Container image CVEs*. It lists only CVEs that have a fix and are Critical, known to be
 exploited, or 10% or more likely to be attacked in the next 30 days (EPSS); everything
 else is noise (thousands of findings, nearly all in parts the apps never use). You get an
-email only when an exploited or likely-to-be-attacked one is new. It covers the relay too,
-which runs the same Traefik and Tailscale images. The workflow pings the Healthchecks.io
-check `truenas-apps-cve-scan` (period 1 day, grace 1 day).
+email only when an exploited or likely-to-be-attacked one is new. It scans the relay's
+images too (`compose.yaml` in `vps-relay`). The workflow pings the Healthchecks.io check
+`truenas-apps-cve-scan` (period 1 day, grace 1 day), and reports a failure if an image
+couldn't be scanned or the issue couldn't be updated.
 
 ## Running deploy.py
 

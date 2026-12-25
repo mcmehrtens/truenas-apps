@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Look for known vulnerabilities in every image in apps/*/compose.yaml and write the ones
-# worth knowing about to a JSON file: those with a fix that are Critical, known to be
-# exploited, or likely to be soon (EPSS: the chance of an attack in the next 30 days).
-# Everything else is noise here: the images carry thousands of findings, nearly all of
-# them in parts the app never uses.
+# Look for known vulnerabilities in every image in apps/*/compose.yaml (and in any other
+# compose files given) and write the ones worth knowing about to a JSON file: those with a
+# fix that are Critical, known to be exploited, or likely to be soon (EPSS: the chance of an
+# attack in the next 30 days). Everything else is noise here: the images carry thousands of
+# findings, nearly all of them in parts the app never uses.
 #
-#   scripts/scan-images.sh <findings.json>
+# If an image can't be scanned, the file still gets the findings of the others and the
+# image's name, but the script fails.
+#
+#   scripts/scan-images.sh <findings.json> [compose.yaml ...]
 set -euo pipefail
 
-out="${1:?usage: $0 <findings.json>}"
+out="${1:?usage: $0 <findings.json> [compose.yaml ...]}"
+shift
 cd "$(git rev-parse --show-toplevel)"
 
 # renovate: datasource=docker depName=docker.io/anchore/grype
@@ -28,16 +32,17 @@ grype() {
 }
 grype db update
 
-for f in apps/*/compose.yaml; do
+for f in apps/*/compose.yaml "$@"; do
     docker compose -f "$f" config --images --no-env-resolution
 done | sort -u >"$work/images"
 [[ -s $work/images ]] || { echo "no images found" >&2; exit 1; }
 
-fail=0
+touch "$work/all.json" "$work/failed"
 while read -r ref; do
-    if ! grype "registry:$ref" --platform linux/amd64 -q -o json >"$work/scan.json"; then
+    if ! grype "registry:$ref" --platform linux/amd64 -q -o json >"$work/scan.json" ||
+        [[ ! -s $work/scan.json ]]; then
         echo "FAILED   $ref"
-        fail=1
+        echo "${ref%%@*}" >>"$work/failed"
         continue
     fi
     jq --arg image "${ref%%@*}" --argjson urgent "$EPSS_URGENT" '
@@ -65,9 +70,12 @@ while read -r ref; do
     cat "$work/found.json" >>"$work/all.json"
 done <"$work/images"
 
-if [[ $fail -ne 0 ]]; then
+jq -s --rawfile failed "$work/failed" '{
+    failed: ($failed | split("\n") | map(select(. != ""))),
+    findings: (add // [] | sort_by([(.urgent | not), -.epss, .image, .id, .package]))
+}' "$work/all.json" >"$out"
+jq -r '"\(.findings | length) findings, \(.findings | map(select(.urgent)) | length) of them urgent"' "$out"
+if [[ -s $work/failed ]]; then
     echo "some images could not be scanned" >&2
     exit 1
 fi
-jq -s 'add | sort_by([(.urgent | not), -.epss, .image, .id, .package])' "$work/all.json" >"$out"
-echo "$(jq length "$out") findings, $(jq 'map(select(.urgent)) | length' "$out") of them urgent"

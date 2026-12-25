@@ -72,7 +72,9 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
           BASE: main
+        shell: bash # turns on pipefail, so that a failing `gh pr list` counts too
         run: |
+          trap '[ $? -eq 0 ] || echo "::warning::Could not check for PRs left behind"' EXIT
           gh pr list --repo "$REPO" --base "$BASE" --state open --limit 100 \
             --json number,headRefName,headRefOid,autoMergeRequest \
             --jq '.[] | select(.autoMergeRequest != null and (.headRefName | startswith("renovate/"))) | "\(.number) \(.headRefOid)"' |
