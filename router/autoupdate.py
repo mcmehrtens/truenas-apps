@@ -13,6 +13,7 @@ Three ways to hear from it:
     value whenever the summary text changes, so every change emails exactly once.
   * The hourly check reports to Healthchecks.io, which alerts when a report says
     "failed" or none comes: cron, this script, the WAN or the mail login is broken.
+    Once a day it also makes sure that the nightly config backup reached the NAS.
     The project's ping key is in HC_KEY_FILE; without that file nothing is sent.
 
   autoupdate check       hourly cron job: record pending updates, email notes
@@ -53,6 +54,8 @@ CHECK_TIMEOUT = 15 * 60  # a stock firmware check takes a minute or two
 STALE_AFTER = 6 * 3600  # say so when no hourly check has succeeded for this long
 REMIND_FAILED = 3 * 86400  # repeat the email about a failed update this often
 REMIND_MAJOR = 14 * 86400  # and the one about a major release
+BACKUP_DONE = 9000  # the 01:00 backup starts up to an hour late: look 2.5 h later
+BACKUP_PATIENCE = 8 * 3600  # report an unreachable NAS this long after 01:00
 MAX_CODE = 250  # Monit status codes cycle through 1..MAX_CODE; 0 means all clear
 
 STATE = Path("/var/db/autoupdate.json")
@@ -67,6 +70,9 @@ LAUNCHER = "/usr/local/opnsense/scripts/firmware/launcher.sh"
 RC_FIRMWARE = "/usr/local/etc/rc.firmware"
 BECTL = "/sbin/bectl"
 SYSCTL = "/sbin/sysctl"
+SFTP = "/usr/local/bin/sftp"
+BACKUPS = Path("/conf/backup")  # config history; os-sftp-backup copies the newest one
+BACKUP_KEY = BACKUPS / "sftp/identity"  # written by os-sftp-backup
 HC_KEY_FILE = Path("/usr/local/etc/autoupdate-healthchecks-key")
 HC_CHECK = "router-autoupdate"
 BUSY = "another firmware job is running"
@@ -532,6 +538,73 @@ def snapshot() -> bool:
     return True
 
 
+# --- config backup -----------------------------------------------------------
+
+
+def backup_url() -> str | None:
+    """Return where os-sftp-backup sends the config, or None if it's turned off."""
+    root = ET.parse(CONFIG_XML).getroot()  # noqa: S314 (root's own config file)
+    if root.findtext("system/backup/sftp/enabled") != "1":
+        return None
+    return root.findtext("system/backup/sftp/url") or ""
+
+
+def remote_backups(url: str) -> dict[float, int]:
+    """List the backups on the server: when each config was saved -> file size."""
+    if not url.startswith("sftp://"):
+        msg = "its URL isn't sftp://"
+        raise ValueError(msg)
+    options = ["ConnectTimeout=20", "StrictHostKeyChecking=accept-new"]
+    out = subprocess.run(  # noqa: S603
+        [SFTP, "-b", "-", *(f"-o{o}" for o in options), "-i", str(BACKUP_KEY), url],
+        input="ls -ln\n",
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    ).stdout
+    # -rw-------    ? 3005  3005    142093 Dec 25 15:46 config-1798235213.5407.xml
+    line = re.compile(r"-\S+(?:\s+\S+){3}\s+(\d+)\s.*-(\d+(?:\.\d+)?)\.xml")
+    return {float(m[2]): int(m[1]) for m in map(line.fullmatch, out.splitlines()) if m}
+
+
+def check_backup(state: State) -> None:
+    """Make sure the last nightly backup is on the server; retried until it is.
+
+    Looks at the server itself, because the plugin only logs its errors, and logs
+    nothing at all when it doesn't run.
+    """
+    now = time.time()
+    day = time.localtime(now - BACKUP_DONE - 3600)
+    due = time.mktime((*day[:3], 1, 0, 0, 0, 0, -1))  # 01:00
+    try:
+        url = backup_url()
+        if url is None:
+            state.pop("backup_error", None)
+            return
+        if state.get("backup_ok", 0) >= due:
+            return
+        # The backup copies the newest config, unless the server has it already.
+        saved = {float(p.stem[7:]): p for p in BACKUPS.glob("config-[0-9]*.xml")}
+        want = max((ts for ts in saved if ts < due), default=0)
+        there = remote_backups(url)
+        newest = max(there, default=-1)
+        if newest < want:
+            state["backup_error"] = "the newest config isn't on the NAS"
+        elif newest in saved and there[newest] < saved[newest].stat().st_size:
+            state["backup_error"] = "the newest file on the NAS is incomplete"
+        else:
+            state["backup_ok"] = due
+            state.pop("backup_error", None)
+    except (OSError, subprocess.SubprocessError, ET.ParseError, ValueError) as e:
+        if now - due > BACKUP_PATIENCE:
+            why = type(e).__name__
+            state["backup_error"] = f"can't list the files on the NAS ({why})"
+
+
+# --- Healthchecks.io ---------------------------------------------------------
+
+
 def check_in(action: str, body: str) -> None:
     """Report to Healthchecks.io: action "" = all well, "/fail", or "/log" (a note).
 
@@ -553,6 +626,8 @@ def report(state: State, *, checked: bool) -> None:
     """Tell Healthchecks.io how the hourly check went."""
     if state.get("phase") == "failed":
         check_in("/fail", "An update failed to install and waits for you.")
+    elif state.get("backup_error"):
+        check_in("/fail", "The nightly config backup isn't on the NAS.")
     elif not checked:
         check_in("/log", "The update check didn't work.")
     elif state.get("mail_error"):
@@ -571,6 +646,7 @@ def cmd_check() -> None:
         return  # run/resume own the state until the install settles
     # Also settles an install that run/resume never finished.
     checked = refresh(state) is not None
+    check_backup(state)
     save_json(STATE, state)
     report(state, checked=checked)
 
@@ -652,6 +728,8 @@ def status_lines(state: State) -> list[str]:
         lines.append(f"No successful update check since {stamp(checked)}.")
     if state.get("mail_error"):
         lines.append(f"Release-notes email failing: {state['mail_error']}.")
+    if state.get("backup_error"):
+        lines.append(f"Config backup failing: {state['backup_error']}.")
     o = state.get("outcome") or {}
     if o.get("result") == "installed":
         lines.append(

@@ -15,6 +15,7 @@ only announced. The script's docstring lists its commands.
 | A major release is waiting | Email with the notes, repeated every 2 weeks |
 | Update checks fail | Monit email |
 | Checks do nothing because another firmware job hangs | Monit email after 6 hours, Healthchecks.io |
+| The nightly config backup isn't on the NAS | Monit email, Healthchecks.io (from 03:30; from 09:00 if the NAS can't be reached) |
 | cron, the script, the WAN or the mail login is broken | Healthchecks.io |
 
 The Healthchecks.io check is `router-autoupdate`: period 1 hour, grace 4 hours. The
@@ -82,6 +83,12 @@ green. To go back, copy `autoupdate.bak` over `autoupdate`.
   ```
 
 - System → Settings → Cron: `check` hourly at :30, `run` daily at 04:00.
+- System → Configuration → Backups: the plugin `os-sftp-backup` sends the encrypted config
+  to the NAS every night at 01:00, to
+  `sftp://router-backup@10.0.0.21//mnt/tank/home/router-backup`. The script reads these
+  settings, and skips its backup check when the backup is turned off there. The NAS user
+  `router-backup` needs the group `builtin_users` to reach its home directory, and its SSH
+  key starts with `restrict,command="internal-sftp"`, so it can only transfer files.
 - Services → Monit: a custom program check that runs `/usr/local/bin/autoupdate status`
   and alerts when its status changes. The script sends its own email with Monit's mail
   server, login and recipients.
