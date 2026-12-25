@@ -38,9 +38,9 @@ if [[ -n ${GITHUB_ACTIONS:-} ]]; then zizmor_args="--format=github"; fi
 run_in ${GITHUB_ACTIONS:+-e GH_TOKEN} "${pip_env[@]}" "$PYTHON_IMAGE" \
     sh -c "pip install -q --no-cache-dir zizmor==$ZIZMOR_VERSION && zizmor $zizmor_args .github/workflows"
 
-step "ruff (host/deploy.py must run on the NAS's Python 3.11)"
+step "ruff (host/deploy.py must run on the NAS's Python 3.11; router/ has its own ruff.toml)"
 run_in "${pip_env[@]}" -e RUFF_CACHE_DIR=/tmp/ruff "$PYTHON_IMAGE" \
-    sh -c "pip install -q --no-cache-dir ruff==$RUFF_VERSION && ruff check --target-version py311 host && ruff format --check --target-version py311 host"
+    sh -c "pip install -q --no-cache-dir ruff==$RUFF_VERSION && ruff check --target-version py311 host && ruff format --check --target-version py311 host && ruff check router && ruff format --check router"
 
 step "JSON parses"
 git ls-files -z '*.json' | xargs -0 python3 -c 'import json, sys; [json.load(open(f)) for f in sys.argv[1:]]'
