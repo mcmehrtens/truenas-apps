@@ -42,8 +42,18 @@ step "ruff (host/deploy.py must run on the NAS's Python 3.11; router/ has its ow
 run_in "${pip_env[@]}" -e RUFF_CACHE_DIR=/tmp/ruff "$PYTHON_IMAGE" \
     sh -c "pip install -q --no-cache-dir ruff==$RUFF_VERSION && ruff check --target-version py311 host && ruff format --check --target-version py311 host && ruff check router && ruff format --check router"
 
+step "report-cves.sh"
+scripts/test-report-cves.sh
+
 step "JSON parses"
 git ls-files -z '*.json' | xargs -0 python3 -c 'import json, sys; [json.load(open(f)) for f in sys.argv[1:]]'
+
+# With the image that the renovate workflow runs, so with the version that will read it. Not
+# --strict: that also fails when Renovate would just write an option differently, and so
+# could block the update of Renovate itself.
+step "renovate.json is valid"
+renovate_image=$(sed -n 's/^ *renovate-image: //p' .github/workflows/renovate.yaml)
+run_in --entrypoint renovate-config-validator "${renovate_image:?not found in renovate.yaml}"
 
 step "compose files"
 # The env_files are absolute paths on the NAS (/mnt/tank/apps/...), so don't resolve them.

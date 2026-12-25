@@ -133,11 +133,6 @@
       "allowedVersions": "<1000"
     },
     {
-      "description": "Tailscale: odd minors are unstable track releases; only follow stable (even) minors.",
-      "matchPackageNames": ["tailscale/tailscale"],
-      "allowedVersions": "/^v\\d+\\.\\d*[02468]\\.\\d+$/"
-    },
-    {
       "description": "Matt's own image (mcmehrtens/icloud-mcp's daily release publishes MAJOR.MINOR.PATCH, PATCH auto-incrementing): no cooldown, take each release as soon as it's published. Patches automerge like any other; a MAJOR bump (a tool rename that breaks gateway.yaml's allowlist) waits for review via the major rule.",
       "matchPackageNames": ["ghcr.io/mcmehrtens/icloud-mcp"],
       "minimumReleaseAge": null
