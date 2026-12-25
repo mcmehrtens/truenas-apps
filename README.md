@@ -93,6 +93,15 @@ telling anyone, and only that page shows it.
 **Urgent CVE?** Bump the tag in a PR, merge once CI passes, then deploy it now
 (below) instead of waiting for the night.
 
+**Known vulnerabilities:** `.github/workflows/cve-scan.yaml` scans every image on `main`
+daily with [Grype](https://github.com/anchore/grype) and keeps the list in one issue,
+*Container image CVEs*. It lists only CVEs that have a fix and are Critical, known to be
+exploited, or 10% or more likely to be attacked in the next 30 days (EPSS); everything
+else is noise (thousands of findings, nearly all in parts the apps never use). You get an
+email only when an exploited or likely-to-be-attacked one is new. It covers the relay too,
+which runs the same Traefik and Tailscale images. The workflow pings the Healthchecks.io
+check `truenas-apps-cve-scan` (period 1 day, grace 1 day).
+
 ## Running deploy.py
 
 On the NAS (`ssh nas`), checkout at `/mnt/tank/apps/truenas-apps`:
