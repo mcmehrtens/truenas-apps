@@ -6,6 +6,8 @@ networks:
     name: jellyfin-net
 services:
   jellyfin:
+    cap_drop:
+      - ALL
     container_name: jellyfin
     environment:
       - TZ=America/Chicago
@@ -16,9 +18,21 @@ services:
       - traefik.http.routers.jellyfin.tls.certresolver=leresolver
       - traefik.http.services.jellyfin.loadbalancer.server.port=8096
       - traefik.docker.network=jellyfin-net
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 6G
     networks:
       - jellyfin-net
+    pids_limit: 1024
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
     user: 3005:3005
     volumes:
       - /mnt/tank/apps/jellyfin/config:/config:rw
