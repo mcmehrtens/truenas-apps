@@ -4,12 +4,29 @@ networks:
   authentik-net:
     external: true
     name: authentik-net
-  internal:
+  # The database has no route out.
+  authentik-db:
+    internal: true
+    name: authentik-db
+  # The worker's way out: email, update check.
+  authentik-egress:
     driver: bridge
-    name: internal
+    name: authentik-egress
+# Files that only the app's own user can read. Made by host/secret-files.py.
+secrets:
+  authentik_email_password:
+    file: /mnt/tank/apps/authentik/secrets/email_password
+  authentik_postgres_password:
+    file: /mnt/tank/apps/authentik/secrets/postgres_password
+  authentik_secret_key:
+    file: /mnt/tank/apps/authentik/secrets/secret_key
 services:
   postgresql:
-    env_file: /mnt/tank/apps/authentik/env/.env-postgres
+    cap_drop:
+      - ALL
+    env_file: /mnt/tank/apps/authentik/env/postgres.env
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/authentik_postgres_password
     healthcheck:
       interval: 30s
       retries: 5
@@ -19,17 +36,39 @@ services:
         - pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}
       timeout: 5s
     image: docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 1G
     networks:
-      - internal
+      - authentik-db
+    pids_limit: 256
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
+    user: 70:70
+    secrets:
+      - authentik_postgres_password
     volumes:
       - /mnt/tank/apps/authentik/database:/var/lib/postgresql/data
   server:
+    cap_drop:
+      - ALL
     command: server
     depends_on:
       postgresql:
         condition: service_healthy
-    env_file: /mnt/tank/apps/authentik/env/.env-authentik
+    env_file: /mnt/tank/apps/authentik/env/authentik.env
+    environment:
+      AUTHENTIK_EMAIL__PASSWORD: file:///run/secrets/authentik_email_password
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_postgres_password
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
     image: docker.io/authentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
     labels:
       - traefik.enable=true
@@ -44,34 +83,78 @@ services:
       - traefik.http.routers.authentik-public.entrypoints=public-auth
       - traefik.http.routers.authentik-public.tls.certresolver=leresolver
       - traefik.http.routers.authentik-public.service=authentik
-      - traefik.http.routers.authentik-admin-deny.rule=Host(`auth.mehrtens.com`) && PathPrefix(`/if/admin`)
+      # From the internet, no admin interface, and none of the API paths that authentik's
+      # hardening guide says to block: they can change code that authentik runs.
+      # https://docs.goauthentik.io/security/security-hardening/
+      # %2F: Traefik doesn't decode a slash written that way, but authentik does, so
+      # /api/v3/policies%2Fexpression would get past the prefixes.
+      - traefik.http.routers.authentik-admin-deny.rule=Host(`auth.mehrtens.com`) && (PathPrefix(`/if/admin`) || PathPrefix(`/api/v3/policies/expression`) || PathPrefix(`/api/v3/propertymappings`) || PathPrefix(`/api/v3/managed/blueprints`) || PathPrefix(`/api/v3/stages/captcha`) || PathPrefix(`/api/v3/stages/prompt/prompts`) || PathRegexp(`(?i)%2F`))
       - traefik.http.routers.authentik-admin-deny.entrypoints=public-auth
       - traefik.http.routers.authentik-admin-deny.priority=100
       - traefik.http.routers.authentik-admin-deny.tls.certresolver=leresolver
       - traefik.http.routers.authentik-admin-deny.service=authentik
       - traefik.http.routers.authentik-admin-deny.middlewares=deny-admin
       - traefik.http.middlewares.deny-admin.ipallowlist.sourcerange=192.0.2.1/32
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 2G
     networks:
-      - internal
+      - authentik-db
       - authentik-net
+    pids_limit: 512
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     shm_size: 512mb
+    tmpfs:
+      - /tmp
     user: 3002:3002
+    secrets:
+      - authentik_email_password
+      - authentik_postgres_password
+      - authentik_secret_key
     volumes:
       - /mnt/tank/apps/authentik/data:/data
       - /mnt/tank/apps/authentik/custom-templates:/templates
   worker:
+    cap_drop:
+      - ALL
     command: worker
     depends_on:
       postgresql:
         condition: service_healthy
-    env_file: /mnt/tank/apps/authentik/env/.env-authentik
+    env_file: /mnt/tank/apps/authentik/env/authentik.env
+    environment:
+      AUTHENTIK_EMAIL__PASSWORD: file:///run/secrets/authentik_email_password
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_postgres_password
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
     image: docker.io/authentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 2G
     networks:
-      - internal
+      - authentik-db
+      - authentik-egress
+    pids_limit: 512
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     shm_size: 512mb
+    tmpfs:
+      - /tmp
     user: 3002:3002
+    secrets:
+      - authentik_email_password
+      - authentik_postgres_password
+      - authentik_secret_key
     volumes:
       - /mnt/tank/apps/authentik/data:/data
       - /mnt/tank/apps/authentik/certs:/certs

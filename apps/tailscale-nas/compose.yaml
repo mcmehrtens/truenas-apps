@@ -5,12 +5,11 @@ networks:
     driver: bridge
 services:
   tailscale-nas:
-    cap_add:
-      - NET_ADMIN
+    # Userspace networking (the image's default): needs no NET_ADMIN and no /dev/net/tun.
+    cap_drop:
+      - ALL
     container_name: tailscale-nas
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    env_file: /mnt/tank/apps/tailscale-nas/.env
+    # No auth key: the login is saved in the state directory. If that is ever lost, set TS_AUTHKEY.
     environment:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_HOSTNAME=nas
@@ -18,8 +17,21 @@ services:
       - TS_AUTH_ONCE=true
       - TS_EXTRA_ARGS=--advertise-tags=tag:home-infra
     image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 512M
     networks:
       - tailscale-egress
+    pids_limit: 256
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/run
     volumes:
       - /mnt/tank/apps/tailscale-nas/state:/var/lib/tailscale

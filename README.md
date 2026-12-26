@@ -21,8 +21,11 @@ main
   → every 10 min: host/deploy.py --probe → test every app, ping Healthchecks.io
 ```
 
-Secrets are not in this repo: every app reads them from `env_file`s under
-`/mnt/tank/apps/<app>/` on the NAS.
+Secrets are not in this repo. Each is a file under `/mnt/tank/apps/<app>/secrets/` on the
+NAS that only the app's own user can read, mounted at `/run/secrets/`. They aren't in
+environment variables, because Docker shows those to anything that may inspect containers.
+Other settings that don't belong in a public repo are in `env_file`s next to them.
+`host/secret-files.py` made these files from the old `env_file`s, and lists owner and mode.
 
 ## Layout
 
@@ -217,6 +220,22 @@ So **who can change `main` is the security boundary**, same as vps-relay:
    A PR that adds a new action ends in `startup_failure` until it's on the list.
    Workflow permissions: read; don't let Actions create or approve PRs. Fork PRs
    need approval.
+
+### Containers
+
+Every service drops all capabilities, sets `no-new-privileges`, has a read-only root
+filesystem and its own non-root user, rotates its log, and has memory and process limits.
+`scripts/check-hardening.py` (part of `lint.sh`) fails when one doesn't. The few exceptions
+are listed there with their reasons. Beyond that:
+
+- **Databases have no route out:** they sit on `internal: true` networks with only their app.
+- **Traefik reaches Docker through `docker-proxy`**, which allows only the calls that
+  Traefik makes. If a Traefik update needs another one, its log says `blocked request`.
+- **authentik's admin interface, and the API paths that can change code, are blocked** on
+  the public entrypoint. The LAN and the tailnet still reach them.
+- **Tailscale runs in userspace mode**, without `NET_ADMIN`. For full speed the host then
+  needs bigger UDP buffers: System → Advanced → Sysctl, `net.core.rmem_max` and
+  `net.core.wmem_max`, both `7500000`.
 
 The NAS pulls over HTTPS anonymously (public repo), so it has no credentials to
 GitHub.

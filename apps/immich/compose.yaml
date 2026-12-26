@@ -2,48 +2,84 @@
 # nightly with app.update, and edits made in the TrueNAS UI are reverted.
 name: immich
 networks:
-  immich-internal:
+  # Database and Valkey have no route out.
+  immich-data:
+    internal: true
+    name: immich-data
+  # Machine learning downloads its models, so it has one.
+  immich-ml:
     driver: bridge
-    name: immich-internal
+    name: immich-ml
   immich-net:
     external: true
     name: immich-net
+# A file that only Immich's user can read. Made by host/secret-files.py.
+secrets:
+  immich_db_password:
+    file: /mnt/tank/apps/immich/secrets/db_password
 services:
   database:
     cap_drop:
-      - NET_RAW
+      - ALL
     container_name: immich_postgres
     env_file:
-      - /mnt/tank/apps/immich/.env
+      - /mnt/tank/apps/immich/immich.env
     environment:
       DB_STORAGE_TYPE: HDD
       POSTGRES_INITDB_ARGS: --data-checksums
+      POSTGRES_PASSWORD_FILE: /run/secrets/immich_db_password
     healthcheck:
       disable: false
     image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 2G
     networks:
-      - immich-internal
+      - immich-data
+    pids_limit: 256
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     shm_size: 128mb
+    tmpfs:
+      - /tmp
+      # The entrypoint writes postgresql.conf here.
+      - /etc/postgresql:uid=3010,gid=3010
+      - /var/run/postgresql:uid=3010,gid=3010,mode=0775
     user: 3010:3010
+    secrets:
+      - immich_db_password
     volumes:
       - /mnt/tank/apps/immich/postgres:/var/lib/postgresql/data
   immich-machine-learning:
     cap_drop:
-      - NET_RAW
+      - ALL
     container_name: immich_machine_learning
-    env_file:
-      - /mnt/tank/apps/immich/.env
+    # Not the .env: this needs no database password.
+    environment:
+      TZ: America/Chicago
     healthcheck:
       disable: false
     image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 8G
     networks:
-      - immich-internal
+      - immich-ml
+    pids_limit: 512
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
     user: 3010:3010
     volumes:
       - /mnt/tank/apps/immich/ml-model-cache:/cache
@@ -51,13 +87,17 @@ services:
       - /mnt/tank/apps/immich/ml-config:/.config
   immich-server:
     cap_drop:
-      - NET_RAW
+      - ALL
     container_name: immich_server
     depends_on:
       - redis
       - database
     env_file:
-      - /mnt/tank/apps/immich/.env
+      - /mnt/tank/apps/immich/immich.env
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/immich_db_password
+      # No first-admin sign-up or restore-from-backup page, should the database ever be empty.
+      IMMICH_ALLOW_SETUP: "false"
     extra_hosts:
       - auth.mehrtens.com:10.0.0.22
     healthcheck:
@@ -70,26 +110,47 @@ services:
       - traefik.http.routers.immich.tls.certresolver=leresolver
       - traefik.http.services.immich.loadbalancer.server.port=2283
       - traefik.docker.network=immich-net
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 4G
     networks:
-      - immich-internal
+      - immich-data
+      - immich-ml
       - immich-net
+    pids_limit: 1024
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
     user: 3010:3010
+    secrets:
+      - immich_db_password
     volumes:
       - /mnt/tank/apps/immich/library:/data
       - /mnt/tank/apps/immich/cache:/cache
       - /etc/localtime:/etc/localtime:ro
   redis:
     cap_drop:
-      - NET_RAW
+      - ALL
     container_name: immich_redis
     healthcheck:
       test: redis-cli ping | grep -q PONG || exit 1
     image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 512M
     networks:
-      - immich-internal
+      - immich-data
+    pids_limit: 128
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
