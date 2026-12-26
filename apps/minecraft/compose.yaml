@@ -14,7 +14,9 @@ services:
       - UID=3009
       - GID=3009
       - TYPE=PAPER
-      - VERSION=26.2
+      # One-way: an older version can't open the upgraded world, so deploy.py's rollback can't
+      # undo a bump. Take a ZFS snapshot of tank/apps/minecraft first.
+      - VERSION=26.3
       - MEMORY=6G
       - DIFFICULTY=normal
       - MOTD=mehrtens.com
