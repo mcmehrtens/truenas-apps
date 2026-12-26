@@ -24,13 +24,12 @@ networks:
     name: whoami-net
 services:
   tailscale-traefik:
-    cap_add:
-      - NET_ADMIN
+    # Userspace networking (the image's default): needs no NET_ADMIN and no /dev/net/tun.
+    cap_drop:
+      - ALL
     container_name: tailscale-traefik
     depends_on:
       - traefik
-    devices:
-      - /dev/net/tun:/dev/net/tun
     env_file: /mnt/tank/apps/tailscale-traefik/.env
     environment:
       - TS_STATE_DIR=/var/lib/tailscale
@@ -39,11 +38,26 @@ services:
       - TS_AUTH_ONCE=true
       - TS_EXTRA_ARGS=--advertise-tags=tag:home-infra
     image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 512M
     network_mode: service:traefik
+    pids_limit: 256
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/run
     volumes:
       - /mnt/tank/apps/tailscale-traefik/state:/var/lib/tailscale
   traefik:
+    cap_drop:
+      - ALL
     cpus: 0.75
     env_file: /mnt/tank/apps/traefik/.env
     image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
@@ -53,6 +67,11 @@ services:
       - traefik.http.routers.dashboard.service=api@internal
       - traefik.http.routers.dashboard.tls.certresolver=leresolver
       - traefik.http.routers.dashboard.middlewares=authentik@docker
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
     mem_limit: 2G
     networks:
       - docker-proxynet
@@ -66,6 +85,7 @@ services:
       - 10.0.0.22:80:80
       - 10.0.0.22:443:443
       - 10.0.0.22:25565:25565
+    pids_limit: 256
     read_only: true
     restart: unless-stopped
     security_opt:
