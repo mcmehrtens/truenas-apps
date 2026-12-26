@@ -44,7 +44,12 @@ services:
       - traefik.http.routers.authentik-public.entrypoints=public-auth
       - traefik.http.routers.authentik-public.tls.certresolver=leresolver
       - traefik.http.routers.authentik-public.service=authentik
-      - traefik.http.routers.authentik-admin-deny.rule=Host(`auth.mehrtens.com`) && PathPrefix(`/if/admin`)
+      # From the internet, no admin interface, and none of the API paths that authentik's
+      # hardening guide says to block: they can change code that authentik runs.
+      # https://docs.goauthentik.io/security/security-hardening/
+      # %2F: Traefik doesn't decode a slash written that way, but authentik does, so
+      # /api/v3/policies%2Fexpression would get past the prefixes.
+      - traefik.http.routers.authentik-admin-deny.rule=Host(`auth.mehrtens.com`) && (PathPrefix(`/if/admin`) || PathPrefix(`/api/v3/policies/expression`) || PathPrefix(`/api/v3/propertymappings`) || PathPrefix(`/api/v3/managed/blueprints`) || PathPrefix(`/api/v3/stages/captcha`) || PathPrefix(`/api/v3/stages/prompt/prompts`) || PathRegexp(`(?i)%2F`))
       - traefik.http.routers.authentik-admin-deny.entrypoints=public-auth
       - traefik.http.routers.authentik-admin-deny.priority=100
       - traefik.http.routers.authentik-admin-deny.tls.certresolver=leresolver
