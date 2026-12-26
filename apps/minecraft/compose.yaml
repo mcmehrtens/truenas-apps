@@ -6,13 +6,12 @@ networks:
     name: minecraft-net
 services:
   minecraft:
+    cap_drop:
+      - ALL
     container_name: minecraft
-    env_file: /mnt/tank/apps/minecraft/.env
     environment:
       - EULA=TRUE
       - TZ=America/Chicago
-      - UID=3009
-      - GID=3009
       - TYPE=PAPER
       # One-way: an older version can't open the upgraded world, so deploy.py's rollback can't
       # undo a bump. Take a ZFS snapshot of tank/apps/minecraft first.
@@ -20,6 +19,7 @@ services:
       - MEMORY=6G
       - DIFFICULTY=normal
       - MOTD=mehrtens.com
+      # Only for `docker exec minecraft rcon-cli`. No password set: each start makes a new one.
       - ENABLE_RCON=true
       - WHITELIST=mattrat9
       - ENFORCE_WHITELIST=true
@@ -38,11 +38,22 @@ services:
       - traefik.tcp.routers.minecraft.entrypoints=minecraft
       - traefik.tcp.services.minecraft.loadbalancer.server.port=25565
       - traefik.docker.network=minecraft-net
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
     mem_limit: 8G
     networks:
       - minecraft-net
+    pids_limit: 512
+    read_only: true
     restart: unless-stopped
-    stdin_open: true
-    tty: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      # Java unpacks native libraries here and runs them.
+      - /tmp:exec
+    user: 3009:3009
     volumes:
       - /mnt/tank/apps/minecraft/data:/data

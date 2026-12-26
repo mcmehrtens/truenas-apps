@@ -16,8 +16,17 @@ services:
       - traefik.http.routers.whoami.tls.certresolver=leresolver
       - traefik.http.routers.whoami.middlewares=authentik@docker
       - traefik.docker.network=whoami-net
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
     mem_limit: 64M
     networks:
       - whoami-net
+    pids_limit: 64
     read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     user: 568:568
