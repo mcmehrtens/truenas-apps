@@ -44,7 +44,7 @@ services:
       - /tmp
       # The entrypoint writes postgresql.conf here.
       - /etc/postgresql:uid=3010,gid=3010
-      - /var/run/postgresql:uid=3010,gid=3010,mode=0775
+      - /var/run/postgresql:uid=3010,gid=3010
     user: 3010:3010
     volumes:
       - /mnt/tank/apps/immich/postgres:/var/lib/postgresql/data
