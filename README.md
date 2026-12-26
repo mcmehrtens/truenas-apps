@@ -218,6 +218,22 @@ So **who can change `main` is the security boundary**, same as vps-relay:
    Workflow permissions: read; don't let Actions create or approve PRs. Fork PRs
    need approval.
 
+### Containers
+
+Every service drops all capabilities, sets `no-new-privileges`, has a read-only root
+filesystem and its own non-root user, rotates its log, and has memory and process limits.
+`scripts/check-hardening.py` (part of `lint.sh`) fails when one doesn't. The few exceptions
+are listed there with their reasons. Beyond that:
+
+- **Databases have no route out:** they sit on `internal: true` networks with only their app.
+- **Traefik reaches Docker through `docker-proxy`**, which allows only the calls that
+  Traefik makes. If a Traefik update needs another one, its log says `blocked request`.
+- **authentik's admin interface, and the API paths that can change code, are blocked** on
+  the public entrypoint. The LAN and the tailnet still reach them.
+- **Tailscale runs in userspace mode**, without `NET_ADMIN`. For full speed the host then
+  needs bigger UDP buffers: System → Advanced → Sysctl, `net.core.rmem_max` and
+  `net.core.wmem_max`, both `7500000`.
+
 The NAS pulls over HTTPS anonymously (public repo), so it has no credentials to
 GitHub.
 

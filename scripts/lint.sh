@@ -38,9 +38,9 @@ if [[ -n ${GITHUB_ACTIONS:-} ]]; then zizmor_args="--format=github"; fi
 run_in ${GITHUB_ACTIONS:+-e GH_TOKEN} "${pip_env[@]}" "$PYTHON_IMAGE" \
     sh -c "pip install -q --no-cache-dir zizmor==$ZIZMOR_VERSION && zizmor $zizmor_args .github/workflows"
 
-step "ruff (host/deploy.py must run on the NAS's Python 3.11; router/ has its own ruff.toml)"
+step "ruff (host/ must run on the NAS's Python 3.11; router/ has its own ruff.toml)"
 run_in "${pip_env[@]}" -e RUFF_CACHE_DIR=/tmp/ruff "$PYTHON_IMAGE" \
-    sh -c "pip install -q --no-cache-dir ruff==$RUFF_VERSION && ruff check --target-version py311 host && ruff format --check --target-version py311 host && ruff check router && ruff format --check router"
+    sh -c "pip install -q --no-cache-dir ruff==$RUFF_VERSION && ruff check --target-version py311 host scripts && ruff format --check --target-version py311 host scripts && ruff check router && ruff format --check router"
 
 step "report-cves.sh"
 scripts/test-report-cves.sh
@@ -70,5 +70,8 @@ for f in apps/*/compose.yaml; do
         exit 1
     fi
 done
+
+step "compose hardening"
+scripts/check-hardening.py apps/*/compose.yaml
 
 printf '\nAll lint checks passed.\n'
