@@ -12,11 +12,21 @@ networks:
   authentik-egress:
     driver: bridge
     name: authentik-egress
+# Files that only the app's own user can read. Made by host/secret-files.py.
+secrets:
+  authentik_email_password:
+    file: /mnt/tank/apps/authentik/secrets/email_password
+  authentik_postgres_password:
+    file: /mnt/tank/apps/authentik/secrets/postgres_password
+  authentik_secret_key:
+    file: /mnt/tank/apps/authentik/secrets/secret_key
 services:
   postgresql:
     cap_drop:
       - ALL
-    env_file: /mnt/tank/apps/authentik/env/.env-postgres
+    env_file: /mnt/tank/apps/authentik/env/postgres.env
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/authentik_postgres_password
     healthcheck:
       interval: 30s
       retries: 5
@@ -43,6 +53,8 @@ services:
       - /tmp
       - /var/run/postgresql:uid=70,gid=70,mode=0775
     user: 70:70
+    secrets:
+      - authentik_postgres_password
     volumes:
       - /mnt/tank/apps/authentik/database:/var/lib/postgresql/data
   server:
@@ -52,7 +64,11 @@ services:
     depends_on:
       postgresql:
         condition: service_healthy
-    env_file: /mnt/tank/apps/authentik/env/.env-authentik
+    env_file: /mnt/tank/apps/authentik/env/authentik.env
+    environment:
+      AUTHENTIK_EMAIL__PASSWORD: file:///run/secrets/authentik_email_password
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_postgres_password
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
     image: docker.io/authentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
     labels:
       - traefik.enable=true
@@ -97,6 +113,10 @@ services:
     tmpfs:
       - /tmp
     user: 3002:3002
+    secrets:
+      - authentik_email_password
+      - authentik_postgres_password
+      - authentik_secret_key
     volumes:
       - /mnt/tank/apps/authentik/data:/data
       - /mnt/tank/apps/authentik/custom-templates:/templates
@@ -107,7 +127,11 @@ services:
     depends_on:
       postgresql:
         condition: service_healthy
-    env_file: /mnt/tank/apps/authentik/env/.env-authentik
+    env_file: /mnt/tank/apps/authentik/env/authentik.env
+    environment:
+      AUTHENTIK_EMAIL__PASSWORD: file:///run/secrets/authentik_email_password
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_postgres_password
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
     image: docker.io/authentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
     logging:
       driver: json-file
@@ -127,6 +151,10 @@ services:
     tmpfs:
       - /tmp
     user: 3002:3002
+    secrets:
+      - authentik_email_password
+      - authentik_postgres_password
+      - authentik_secret_key
     volumes:
       - /mnt/tank/apps/authentik/data:/data
       - /mnt/tank/apps/authentik/certs:/certs

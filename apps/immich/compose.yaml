@@ -13,16 +13,21 @@ networks:
   immich-net:
     external: true
     name: immich-net
+# A file that only Immich's user can read. Made by host/secret-files.py.
+secrets:
+  immich_db_password:
+    file: /mnt/tank/apps/immich/secrets/db_password
 services:
   database:
     cap_drop:
       - ALL
     container_name: immich_postgres
     env_file:
-      - /mnt/tank/apps/immich/.env
+      - /mnt/tank/apps/immich/immich.env
     environment:
       DB_STORAGE_TYPE: HDD
       POSTGRES_INITDB_ARGS: --data-checksums
+      POSTGRES_PASSWORD_FILE: /run/secrets/immich_db_password
     healthcheck:
       disable: false
     image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
@@ -46,6 +51,8 @@ services:
       - /etc/postgresql:uid=3010,gid=3010
       - /var/run/postgresql:uid=3010,gid=3010,mode=0775
     user: 3010:3010
+    secrets:
+      - immich_db_password
     volumes:
       - /mnt/tank/apps/immich/postgres:/var/lib/postgresql/data
   immich-machine-learning:
@@ -86,8 +93,9 @@ services:
       - redis
       - database
     env_file:
-      - /mnt/tank/apps/immich/.env
+      - /mnt/tank/apps/immich/immich.env
     environment:
+      DB_PASSWORD_FILE: /run/secrets/immich_db_password
       # No first-admin sign-up or restore-from-backup page, should the database ever be empty.
       IMMICH_ALLOW_SETUP: "false"
     extra_hosts:
@@ -120,6 +128,8 @@ services:
     tmpfs:
       - /tmp
     user: 3010:3010
+    secrets:
+      - immich_db_password
     volumes:
       - /mnt/tank/apps/immich/library:/data
       - /mnt/tank/apps/immich/cache:/cache

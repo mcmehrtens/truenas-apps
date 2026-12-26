@@ -22,6 +22,12 @@ networks:
   whoami-net:
     external: true
     name: whoami-net
+# Files that only Traefik's user can read. Made by host/secret-files.py.
+secrets:
+  cf_dns_api_token:
+    file: /mnt/tank/apps/traefik/secrets/cf_dns_api_token
+  cf_zone_api_token:
+    file: /mnt/tank/apps/traefik/secrets/cf_zone_api_token
 services:
   tailscale-traefik:
     # Userspace networking (the image's default): needs no NET_ADMIN and no /dev/net/tun.
@@ -30,7 +36,7 @@ services:
     container_name: tailscale-traefik
     depends_on:
       - traefik
-    env_file: /mnt/tank/apps/tailscale-traefik/.env
+    # No auth key: the login is saved in the state directory. If that is ever lost, set TS_AUTHKEY.
     environment:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_HOSTNAME=traefik
@@ -59,7 +65,9 @@ services:
     cap_drop:
       - ALL
     cpus: 0.75
-    env_file: /mnt/tank/apps/traefik/.env
+    environment:
+      CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_api_token
+      CF_ZONE_API_TOKEN_FILE: /run/secrets/cf_zone_api_token
     image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     labels:
       - traefik.enable=true
@@ -90,6 +98,9 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    secrets:
+      - cf_dns_api_token
+      - cf_zone_api_token
     user: 3001:3001
     volumes:
       - /mnt/tank/apps/traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro

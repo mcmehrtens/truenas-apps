@@ -21,8 +21,11 @@ main
   → every 10 min: host/deploy.py --probe → test every app, ping Healthchecks.io
 ```
 
-Secrets are not in this repo: every app reads them from `env_file`s under
-`/mnt/tank/apps/<app>/` on the NAS.
+Secrets are not in this repo. Each is a file under `/mnt/tank/apps/<app>/secrets/` on the
+NAS that only the app's own user can read, mounted at `/run/secrets/`. They aren't in
+environment variables, because Docker shows those to anything that may inspect containers.
+Other settings that don't belong in a public repo are in `env_file`s next to them.
+`host/secret-files.py` made these files from the old `env_file`s, and lists owner and mode.
 
 ## Layout
 
