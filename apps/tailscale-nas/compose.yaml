@@ -5,7 +5,7 @@ networks:
     driver: bridge
 services:
   tailscale-nas:
-    # Userspace networking (the image's default): needs no NET_ADMIN and no /dev/net/tun.
+    # Userspace networking (the image's default): needs no root, NET_ADMIN or /dev/net/tun.
     cap_drop:
       - ALL
     container_name: tailscale-nas
@@ -32,6 +32,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-      - /var/run
+      - /var/run:uid=3011,gid=3011
+    user: 3011:3011
     volumes:
       - /mnt/tank/apps/tailscale-nas/state:/var/lib/tailscale
