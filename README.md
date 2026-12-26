@@ -221,6 +221,22 @@ So **who can change `main` is the security boundary**, same as vps-relay:
 The NAS pulls over HTTPS anonymously (public repo), so it has no credentials to
 GitHub.
 
+### Containers
+
+Every service drops all capabilities, sets `no-new-privileges`, has a read-only root
+filesystem and its own non-root user, rotates its log, and has memory and process limits.
+`scripts/check-hardening.py` (part of `lint.sh`) fails when one doesn't. The few exceptions
+are listed there with their reasons. Beyond that:
+
+- **Databases have no route out:** they sit on `internal: true` networks with only their app.
+- **Traefik reaches Docker through `docker-proxy`**, which allows only the calls that
+  Traefik makes. If a Traefik update needs another one, its log says `blocked request`.
+- **authentik's admin interface, and the API paths that can change code, are blocked** on
+  the public entrypoint. The LAN and the tailnet still reach them.
+- **Tailscale runs in userspace mode**, without root or `NET_ADMIN`. Its `state` folder must
+  belong to the container's user. For full speed the host needs bigger UDP buffers: System →
+  Advanced → Sysctl, `net.core.rmem_max` and `net.core.wmem_max`, both `7500000`.
+
 ## Notes
 
 - `/mnt/tank/apps/authentik/docker-compose.yml` (Feb 2026) is a stale leftover.
