@@ -157,14 +157,25 @@ def midclt_prefix() -> list[str]:
     return []
 
 
+# midclt, but with the method's arguments read from stdin. TrueNAS 25.10's sudo (1.9.13p3)
+# kills any command with an argument over 4096 bytes, and a compose file can be longer:
+# https://github.com/sudo-project/sudo/issues/453
+MIDCLT = """
+import json, sys
+from truenas_api_client import main
+sys.argv += json.load(sys.stdin)
+main()
+"""
+
+
 def midclt(method: str, *args, job: bool = False, timeout: int = 120):
-    cmd = [*midclt_prefix(), "midclt", "call"]
+    cmd = [*midclt_prefix(), sys.executable, "-I", "-c", MIDCLT, "call"]
     if job:
         cmd.append("--job")
     cmd.append(method)
-    cmd += [json.dumps(a) for a in args]
+    stdin = json.dumps([json.dumps(a) for a in args])
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
         raise MidError(f"{method}: timed out after {timeout}s") from e
     if p.returncode != 0:
