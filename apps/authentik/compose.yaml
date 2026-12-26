@@ -4,11 +4,18 @@ networks:
   authentik-net:
     external: true
     name: authentik-net
-  internal:
+  # The database has no route out.
+  authentik-db:
+    internal: true
+    name: authentik-db
+  # The worker's way out: email, update check.
+  authentik-egress:
     driver: bridge
-    name: internal
+    name: authentik-egress
 services:
   postgresql:
+    cap_drop:
+      - ALL
     env_file: /mnt/tank/apps/authentik/env/.env-postgres
     healthcheck:
       interval: 30s
@@ -19,12 +26,28 @@ services:
         - pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}
       timeout: 5s
     image: docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 1G
     networks:
-      - internal
+      - authentik-db
+    pids_limit: 256
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
+    user: 70:70
     volumes:
       - /mnt/tank/apps/authentik/database:/var/lib/postgresql/data
   server:
+    cap_drop:
+      - ALL
     command: server
     depends_on:
       postgresql:
@@ -56,26 +79,53 @@ services:
       - traefik.http.routers.authentik-admin-deny.service=authentik
       - traefik.http.routers.authentik-admin-deny.middlewares=deny-admin
       - traefik.http.middlewares.deny-admin.ipallowlist.sourcerange=192.0.2.1/32
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 2G
     networks:
-      - internal
+      - authentik-db
       - authentik-net
+    pids_limit: 512
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     shm_size: 512mb
+    tmpfs:
+      - /tmp
     user: 3002:3002
     volumes:
       - /mnt/tank/apps/authentik/data:/data
       - /mnt/tank/apps/authentik/custom-templates:/templates
   worker:
+    cap_drop:
+      - ALL
     command: worker
     depends_on:
       postgresql:
         condition: service_healthy
     env_file: /mnt/tank/apps/authentik/env/.env-authentik
     image: docker.io/authentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 2G
     networks:
-      - internal
+      - authentik-db
+      - authentik-egress
+    pids_limit: 512
+    read_only: true
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     shm_size: 512mb
+    tmpfs:
+      - /tmp
     user: 3002:3002
     volumes:
       - /mnt/tank/apps/authentik/data:/data
