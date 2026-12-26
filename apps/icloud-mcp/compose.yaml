@@ -6,7 +6,8 @@
 # mcp-internal is internal (no route out), so the backend is reachable only from the gateway.
 # Both containers run as the app user icloud-mcp (3004:3004), which owns the dataset
 # /mnt/tank/apps/icloud-mcp (700):
-#   .env           600   iCloud credentials + MCP_AUTH_TOKEN (read by Docker, not the container)
+#   icloud.env     600   settings and the iCloud address (read by Docker, not the container)
+#   icloud-app-password 400  iCloud app-specific password
 #   gateway.yaml   400   agentgateway config
 #   backend-token  400   same MCP_AUTH_TOKEN, sent by the gateway to the backend
 #   gateway.env    600   SESSION_KEY, which encrypts the gateway's MCP session IDs
@@ -15,7 +16,13 @@ services:
   icloud-mcp:
     image: ghcr.io/mcmehrtens/icloud-mcp:1.0.32@sha256:ccebd7319387e8ae11851f946cb00b5d941fd51c3ca3d5bf3e7d04c7cfbb985d
     container_name: icloud-mcp
-    env_file: /mnt/tank/apps/icloud-mcp/.env
+    env_file: /mnt/tank/apps/icloud-mcp/icloud.env
+    environment:
+      ICLOUD_APP_SPECIFIC_PASSWORD_FILE: /run/secrets/icloud-app-password
+      MCP_AUTH_TOKEN_FILE: /run/secrets/backend-token
+    volumes:
+      - /mnt/tank/apps/icloud-mcp/icloud-app-password:/run/secrets/icloud-app-password:ro
+      - /mnt/tank/apps/icloud-mcp/backend-token:/run/secrets/backend-token:ro
     networks:
       - mcp-internal
       - mcp-egress
