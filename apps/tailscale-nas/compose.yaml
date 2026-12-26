@@ -32,7 +32,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-      - /var/run:uid=3011,gid=3011
-    user: 3011:3011
+      - /var/run:uid=3006,gid=3006
+    user: 3006:3006
     volumes:
       - /mnt/tank/apps/tailscale-nas/state:/var/lib/tailscale

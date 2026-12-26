@@ -52,8 +52,8 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-      - /var/run:uid=3012,gid=3012
-    user: 3012:3012
+      - /var/run:uid=3007,gid=3007
+    user: 3007:3007
     volumes:
       - /mnt/tank/apps/tailscale-traefik/state:/var/lib/tailscale
   traefik:
