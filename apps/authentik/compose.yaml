@@ -41,7 +41,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-      - /var/run/postgresql:uid=70,gid=70,mode=0775
+      - /var/run/postgresql:uid=70,gid=70
     user: 70:70
     volumes:
       - /mnt/tank/apps/authentik/database:/var/lib/postgresql/data
