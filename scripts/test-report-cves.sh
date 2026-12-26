@@ -15,14 +15,17 @@ cat >"$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ -e $WORK/broken && $2 == "$(cat "$WORK/broken")" ]]; then exit 1; fi
+if [[ $1 == api ]]; then
+    if [[ ! -e $WORK/issue ]]; then echo '[]'; exit; fi
+    jq -Rs '[{number: 1, title: "Container image CVEs", state: "open", body: .}]' "$WORK/issue"
+    exit
+fi
 arg() { while [[ $1 != "$name" ]]; do shift; done; printf '%s\n' "$2"; }
 case $2 in
-    list)
-        if [[ ! -e $WORK/issue ]]; then echo '[]'; exit; fi
-        jq -Rs '[{number: 1, title: "Container image CVEs", state: "OPEN", body: .}]' "$WORK/issue" ;;
     create) name=--body-file; cp "$(arg "$@")" "$WORK/issue"; echo https://github.com/o/r/issues/1 ;;
     edit) name=--body-file; cp "$(arg "$@")" "$WORK/issue" ;;
     comment) name=--body; arg "$@" >>"$WORK/comments" ;;
+    *) echo "the fake gh doesn't know: $*" >&2; exit 1 ;;
 esac
 GH
 chmod +x "$work/bin/gh"

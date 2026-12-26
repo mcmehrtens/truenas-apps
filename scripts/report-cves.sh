@@ -20,8 +20,10 @@ table() {
         end" "$findings"
 }
 
-issue=$(gh issue list --state all --app github-actions --limit 100 --json number,title,state,body |
-    jq --arg title "$title" '[.[] | select(.title == $title)] | max_by(.number) // empty')
+# Not `gh issue list --app github-actions`: that finds nothing, and so every run would
+# create another issue.
+issue=$(gh api 'repos/{owner}/{repo}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100' |
+    jq --arg title "$title" '[.[] | select(.title == $title and .pull_request == null)] | max_by(.number) // empty')
 
 # The issue's last line lists what has been announced, as <CVE>@<image without its tag>, so
 # that a version bump that doesn't fix a CVE isn't news, but the same CVE in another image is.
@@ -40,7 +42,8 @@ new=$(jq -r '.new | map(sub("@"; " in ")) | join(", ")' <<<"$announced")
 write_body() {
     cat >"$body" <<MD
 Vulnerabilities in the images on \`main\` that have a fix, including the relay's (\`vps-relay\`). Updated daily by \`scripts/scan-images.sh\`.
-$(jq -r 'if .failed == [] then "" else "\n**Not scanned this time, because the scan failed:** \(.failed | map("`\(.)`") | join(", ")). Their CVEs are missing below.\n" end' "$findings")
+$(jq -r 'if .failed == [] then "" else "\n**Not scanned this time, because the scan failed:** \(.failed | map("`\(.)`") | join(", ")). Their CVEs are missing below." end' "$findings")
+
 Renovate installs fixed images by itself, usually within days, so there is normally nothing to do here. You get a comment (and so an email) only when something new appears under **Urgent**.
 
 ### Urgent
@@ -70,7 +73,7 @@ else
     echo "updated issue #$number"
 fi
 if [[ -n $new ]]; then
-    if [[ $(jq -r '.state // "OPEN"' <<<"${issue:-null}") == CLOSED ]]; then gh issue reopen "$number"; fi
+    if [[ $(jq -r '.state // "open"' <<<"${issue:-null}") == closed ]]; then gh issue reopen "$number"; fi
     gh issue comment "$number" --body "@$assignee new urgent CVEs: $new. Details are in the list above." >/dev/null
     echo "commented on: $new"
     # Only now, so that a comment that failed is sent by the next run.

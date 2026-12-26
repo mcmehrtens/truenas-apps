@@ -32,6 +32,22 @@ grype() {
 }
 grype db update
 
+# scan <image>: tries three times, because a registry can fail for a moment. Prints Grype's
+# messages only if a try fails.
+scan() {
+    local try
+    for try in 1 2 3; do
+        if [[ $try -gt 1 ]]; then sleep $((try * 15)); fi
+        if grype "registry:$1" --platform linux/amd64 -o json >"$work/scan.json" 2>"$work/log" &&
+            [[ -s $work/scan.json ]]; then
+            return 0
+        fi
+        echo "try $try failed: $1"
+        tail -n 15 "$work/log" | sed 's/^/         /'
+    done
+    return 1
+}
+
 for f in apps/*/compose.yaml "$@"; do
     docker compose -f "$f" config --images --no-env-resolution
 done | sort -u >"$work/images"
@@ -39,8 +55,7 @@ done | sort -u >"$work/images"
 
 touch "$work/all.json" "$work/failed"
 while read -r ref; do
-    if ! grype "registry:$ref" --platform linux/amd64 -q -o json >"$work/scan.json" ||
-        [[ ! -s $work/scan.json ]]; then
+    if ! scan "$ref"; then
         echo "FAILED   $ref"
         echo "${ref%%@*}" >>"$work/failed"
         continue
