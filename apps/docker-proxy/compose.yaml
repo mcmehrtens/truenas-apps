@@ -12,16 +12,23 @@ services:
       - -loglevel=info
       - -listenip=0.0.0.0
       - -allowfrom=traefik
-      - -allowGET=/v1\..{1,2}/(version|containers/.*|events.*)
-      - -allowbindmountfrom=/var/log,/tmp
+      # Only what Traefik calls. Not containers/.*: that includes /archive, which reads any
+      # file in any container, volumes and secrets too.
+      - -allowGET=/v1\.[0-9]{1,2}/(version|events|containers/json|containers/[a-f0-9]{64}/json)
       - -allowHEAD=/_ping
       - -watchdoginterval=3600
       - -stoponwatchdog
       - -shutdowngracetime=5
     image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
     mem_limit: 64M
     networks:
       - docker-proxynet
+    pids_limit: 128
     read_only: true
     restart: unless-stopped
     security_opt:
