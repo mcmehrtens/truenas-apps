@@ -24,7 +24,7 @@ networks:
     name: whoami-net
 services:
   tailscale-traefik:
-    # Userspace networking (the image's default): needs no NET_ADMIN and no /dev/net/tun.
+    # Userspace networking (the image's default): needs no root, NET_ADMIN or /dev/net/tun.
     cap_drop:
       - ALL
     container_name: tailscale-traefik
@@ -52,7 +52,8 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-      - /var/run
+      - /var/run:uid=3007,gid=3007
+    user: 3007:3007
     volumes:
       - /mnt/tank/apps/tailscale-traefik/state:/var/lib/tailscale
   traefik:
