@@ -8,9 +8,8 @@
 # /mnt/tank/apps/icloud-mcp (700):
 #   icloud.env     600   settings and the iCloud address (read by Docker, not the container)
 #   icloud-app-password 400  the iCloud app-specific password
-#   gateway.yaml   400   agentgateway config
+#   gateway.yaml   400   agentgateway config, with the key that encrypts its MCP session IDs
 #   backend-token  400   the token that the gateway sends and the backend requires
-#   gateway.env    600   SESSION_KEY, which encrypts the gateway's MCP session IDs
 
 # Files that only the app's own user and NAS admins can read.
 secrets:
@@ -55,7 +54,6 @@ services:
     image: cr.agentgateway.dev/agentgateway:v1.8.1
     container_name: mcp-gateway
     command: ["-f", "/etc/agentgateway/config.yaml"]
-    env_file: /mnt/tank/apps/icloud-mcp/gateway.env
     depends_on:
       icloud-mcp:
         condition: service_healthy
