@@ -9,7 +9,7 @@ services:
     cap_drop:
       - ALL
     container_name: tailscale-nas
-    env_file: /mnt/tank/apps/tailscale-nas/.env
+    # No auth key: the login is saved in the state directory. If that is ever lost, set TS_AUTHKEY.
     environment:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_HOSTNAME=nas
