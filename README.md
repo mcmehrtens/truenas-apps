@@ -153,6 +153,9 @@ What a run does, per app (others first, then `docker-proxy`, `traefik`,
 - Apps installed in TrueNAS but not in `apps/` are left alone. A stopped or
   crashed app is left alone and reported. To stop an app for good, remove its
   directory from `apps/`, or the alert stays on and hides the next problem.
+- **On-demand apps** (`ON_DEMAND` in `deploy.py`: `whoami`) are normally stopped. Start and
+  stop them in the TrueNAS UI. Stopped is fine: no alert, and updates are saved without
+  starting the app. The 10-minute probe skips them even while they run.
 - Email goes to matthew@mehrtens.com through TrueNAS's mail settings
   (`homelab@mehrtens.com`). There's no email on quiet nights.
 - Log: `/mnt/tank/apps/truenas-apps-state/deploy.log` (+ `.prev`).
@@ -166,7 +169,7 @@ check fails or goes quiet.
 | Check (slug) | Schedule | Grace | Succeeds when |
 | --- | --- | --- | --- |
 | `nas-apps-deploy` | cron `30 2 * * *`, America/Chicago | 2 hours | `git pull` worked, every app is up on the version in git, nothing is held back, and any email was sent |
-| `nas-apps-probe` | every 10 minutes | 20 minutes | every probe passes (or a deploy is running) |
+| `nas-apps-probe` | every 10 minutes | 20 minutes | every probe passes, except those of on-demand apps (or a deploy is running) |
 
 A failed deploy alerts at once. A failed probe is only logged on the check, which
 alerts when none has passed for 30 minutes, so a restart doesn't. The pings carry the

@@ -61,6 +61,9 @@ MAIL_TO = ["matthew@mehrtens.com"]
 DEADLINE = dt.time(3, 40)
 # Deployed last, in this order: the reverse proxy and remote access.
 LAST = ["docker-proxy", "traefik", "tailscale-nas"]
+# Normally stopped, and started by hand in the TrueNAS UI when needed: being STOPPED is no
+# problem, and a new config is saved without starting the app.
+ON_DEMAND = {"whoami"}
 
 HEALTH_TIMEOUT = 600  # seconds for an app to become healthy (Immich ML is slow)
 SETTLE = 30  # seconds it must then stay healthy
@@ -494,6 +497,10 @@ def probes_for(app: str) -> set[str]:
     return set(PROBES) if app in SHARED else {app} & set(PROBES)
 
 
+def always_on() -> set[str]:
+    return set(PROBES) - ON_DEMAND
+
+
 def run_probes(names: Iterable[str]) -> dict[str, str]:
     """The probes that fail, and why."""
     return {n: problem for n in sorted(names) if (problem := PROBES[n]())}
@@ -630,6 +637,20 @@ def deploy(app: str, text: str, desired: dict, live: dict, state: dict, rep: Rep
     )
 
 
+def save_stopped(app: str, text: str, desired: dict, live: dict, state: dict, rep: Report) -> None:
+    """Give a stopped on-demand app its new config. TrueNAS doesn't start a STOPPED app when
+    it's updated; the new image is pulled when the app is started."""
+    change = describe_change(live, desired)
+    log(f"{app}: stopped (on demand), saving its new config -- " + "; ".join(change))
+    log(f"{app}: previous config saved to {backup(app, live)}")
+    midclt("app.update", app, {"custom_compose_config_string": text}, job=True, timeout=JOB_TIMEOUT)
+    state["deployed"][app] = config_hash(desired)
+    state["failed"].pop(app, None)
+    rep.deployed.append(app)
+    rep.details.append(f"{app}: updated, still stopped\n  " + "\n  ".join(change))
+    remove_images(set(images(live).values()) - set(images(desired).values()))
+
+
 def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Report) -> None:
     state = load_state()
     installed = installed_apps()
@@ -668,9 +689,11 @@ def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Rep
             desired = yaml.safe_load(text)
             live = live_config(app)
             h = config_hash(desired)
+            resting = app in ON_DEMAND and installed[app].get("state") == "STOPPED"
             if desired == live:
-                down = standing_problems(app, desired)
-                log(f"{app}: in sync" + (f", but DOWN: {'; '.join(down)}" if down else ""))
+                down = [] if resting else standing_problems(app, desired)
+                note = ", stopped (on demand)" if resting else ""
+                log(f"{app}: in sync{note}" + (f", but DOWN: {'; '.join(down)}" if down else ""))
                 if down:
                     rep.standing.append(f"{app}: down, though nothing changed ({'; '.join(down)})")
                 if not dry:
@@ -686,6 +709,9 @@ def reconcile(only: str | None, dry: bool, manual: bool, nightly: bool, rep: Rep
             if dry:
                 what = "would revert UI drift" if kind == "drift" else "would update"
                 log(f"{app}: {what}\n      " + "\n      ".join(describe_change(live, desired)))
+                continue
+            if resting:
+                save_stopped(app, text, desired, live, state, rep)
                 continue
             if installed[app].get("state") != "RUNNING":
                 rep.warnings.append(
@@ -846,13 +872,13 @@ def run_probe() -> int:
     if deploy_running():
         ping(HC_PROBE, body="a deploy is running, so nothing was tested")
         return 0
-    failing = wait_probes(PROBES, 60)
+    failing = wait_probes(always_on(), 60)
     if failing and not deploy_running():
         body = "\n".join(failing.values())
         print(body)
         ping(HC_PROBE, "log", body)
         return 1
-    ping(HC_PROBE, body=f"{len(PROBES)} probes ok")
+    ping(HC_PROBE, body=f"{len(always_on())} probes ok")
     return 0
 
 
