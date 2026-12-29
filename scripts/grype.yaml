@@ -1,0 +1,43 @@
+# What the CVE scan leaves out: findings that are wrong for these images. scan-images.sh uses it.
+#
+# Only for a finding that can't apply because the vulnerable code isn't in the image or is
+# already patched. "We don't use it" isn't enough: that can change without anyone noticing.
+# Keep each rule narrow, so that it stops matching when the package changes.
+ignore:
+  # The bugs are in FFmpeg's libavfilter. opencv-python bundles FFmpeg without it.
+  - vulnerability: CVE-2026-135736 # deband filter
+    package:
+      name: ffmpeg
+      location: "**/opencv_python_headless.libs/*"
+  - vulnerability: CVE-2026-135743 # dynaudnorm filter
+    package:
+      name: ffmpeg
+      location: "**/opencv_python_headless.libs/*"
+
+  # The bug is in the kadmind server. Alpine ships that in krb5-server; these are the libraries.
+  - vulnerability: CVE-2026-155441
+    package:
+      name: krb5-libs
+      type: apk
+
+  # Ubuntu 24.04 builds git-lfs with its own Go 1.22.2, which has these fixes backported
+  # (golang-1.22 1.22.2-2ubuntu0.5) but still calls itself go1.22.2. CVE-2025-68121 isn't
+  # listed, because Ubuntu hasn't fixed that one.
+  - vulnerability: CVE-2024-24790
+    include-aliases: true # Grype files it under its Go ID
+    package:
+      name: stdlib
+      version: go1.22.2
+      location: /usr/bin/git-lfs
+  - vulnerability: CVE-2025-22871
+    include-aliases: true # Grype files it under its Go ID
+    package:
+      name: stdlib
+      version: go1.22.2
+      location: /usr/bin/git-lfs
+  - vulnerability: CVE-2026-78663
+    include-aliases: true # Grype files it under its Go ID
+    package:
+      name: stdlib
+      version: go1.22.2
+      location: /usr/bin/git-lfs

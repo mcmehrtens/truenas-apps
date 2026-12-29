@@ -99,7 +99,9 @@ telling anyone, and only that page shows it.
 daily with [Grype](https://github.com/anchore/grype) and keeps the list in one issue,
 *Container image CVEs*. It lists only CVEs that have a fix and are Critical, known to be
 exploited, or 10% or more likely to be attacked in the next 30 days (EPSS); everything
-else is noise (thousands of findings, nearly all in parts the apps never use). You get an
+else is noise (thousands of findings, nearly all in parts the apps never use). Findings that
+are wrong, because the vulnerable code isn't in the image or is already patched, are listed
+with the reason in `scripts/grype.yaml` and left out. You get an
 email only when an exploited or likely-to-be-attacked one is new. It scans the relay's
 images too (`compose.yaml` in `vps-relay`). The workflow pings the Healthchecks.io check
 `truenas-apps-cve-scan` (period 1 day, grace 1 day), and reports a failure if an image

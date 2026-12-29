@@ -3,7 +3,8 @@
 # compose files given) and write the ones worth knowing about to a JSON file: those with a
 # fix that are Critical, known to be exploited, or likely to be soon (EPSS: the chance of an
 # attack in the next 30 days). Everything else is noise here: the images carry thousands of
-# findings, nearly all of them in parts the app never uses.
+# findings, nearly all of them in parts the app never uses. Findings that are wrong are
+# listed in scripts/grype.yaml and left out too.
 #
 # If an image can't be scanned, the file still gets the findings of the others and the
 # image's name, but the script fails.
@@ -27,7 +28,8 @@ db="grype-db-$$"
 docker volume create "$db" >/dev/null
 trap 'rm -rf "$work"; docker volume rm -f "$db" >/dev/null' EXIT
 grype() {
-    docker run --rm -v "$db:/db" -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_CHECK_FOR_APP_UPDATE=false \
+    docker run --rm -v "$db:/db" -v "$PWD/scripts/grype.yaml:/grype.yaml:ro" \
+        -e GRYPE_CONFIG=/grype.yaml -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_CHECK_FOR_APP_UPDATE=false \
         -e GRYPE_DB_AUTO_UPDATE=false "$GRYPE_IMAGE" "$@" </dev/null
 }
 grype db update
@@ -53,6 +55,8 @@ for f in apps/*/compose.yaml "$@"; do
 done | sort -u >"$work/images"
 [[ -s $work/images ]] || { echo "no images found" >&2; exit 1; }
 
+# Only by our own rules: Grype has a built-in one, for kernel headers.
+ignored='[.ignoredMatches[]? | select(any(.appliedIgnoreRules[]; .vulnerability // "" != ""))] | length'
 touch "$work/all.json" "$work/failed"
 while read -r ref; do
     if ! scan "$ref"; then
@@ -81,7 +85,7 @@ while read -r ref; do
         # One line per CVE, even if it is in several packages of the image.
         | group_by(.id)
         | map((sort_by(-.epss, .package) | .[0]) + {others: (map(.package) | unique | length - 1)})' "$work/scan.json" >"$work/found.json"
-    echo "scanned  $ref: $(jq length "$work/found.json") to report"
+    echo "scanned  $ref: $(jq length "$work/found.json") to report, $(jq "$ignored" "$work/scan.json") ignored"
     cat "$work/found.json" >>"$work/all.json"
 done <"$work/images"
 
