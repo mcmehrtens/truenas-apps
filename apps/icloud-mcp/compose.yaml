@@ -20,7 +20,7 @@ secrets:
 
 services:
   icloud-mcp:
-    image: ghcr.io/mcmehrtens/icloud-mcp:1.1.3@sha256:02b5ed986ac1fb6cf27af2cbc5464b19b4fe22dda140e3af8931f7e38cc4b79e
+    image: ghcr.io/mcmehrtens/icloud-mcp:1.1.4@sha256:7732dbeb7bfa61afd08ccb91a856e5f20ea04b25bfbe48e46ada86115ab70fd4
     container_name: icloud-mcp
     env_file: /mnt/tank/apps/icloud-mcp/icloud.env
     environment:
