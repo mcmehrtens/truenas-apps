@@ -14,7 +14,7 @@ ACTIONLINT_IMAGE="rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0
 # renovate: datasource=docker depName=python
 PYTHON_IMAGE="python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"
 # renovate: datasource=pypi depName=zizmor
-ZIZMOR_VERSION="1.33.1"
+ZIZMOR_VERSION="1.34.0"
 # renovate: datasource=pypi depName=ruff
 RUFF_VERSION="0.17.8"
 
