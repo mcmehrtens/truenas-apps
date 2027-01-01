@@ -51,7 +51,7 @@ services:
     restart: unless-stopped
 
   mcp-gateway:
-    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    image: cr.agentgateway.dev/agentgateway:v1.9.0
     container_name: mcp-gateway
     command: ["-f", "/etc/agentgateway/config.yaml"]
     depends_on:
